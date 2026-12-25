@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -641,5 +642,137 @@ func TestLocalAddresses(t *testing.T) {
 		if ip, err := netip.ParseAddr(s); err != nil || !ip.Is4() || ip.IsLoopback() {
 			t.Errorf("unusable address %q", s)
 		}
+	}
+}
+
+// Someone who gives up while the host is already welcoming them must say so, or
+// the host is left waiting for a player who does not know they had joined.
+func TestGivingUpDuringTheHandshake(t *testing.T) {
+	t.Run("joining", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		hung := make(chan string, 1)
+		addr := fakeHost(t, func(r *raw) {
+			r.read()
+			cancel()
+			hung <- lastWord(r)
+		})
+		if _, err := join(ctx, "Bo", addr, quick); !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v", err)
+		}
+		if got := <-hung; got != msgBye {
+			t.Fatalf("the host heard %q", got)
+		}
+	})
+	t.Run("reconnecting", func(t *testing.T) {
+		hung, again := make(chan string, 1), make(chan struct{})
+		var returning atomic.Bool
+		addr := fakeHost(t, func(r *raw) {
+			if r.read(); !returning.Swap(true) {
+				r.send(welcomeWith(game.New(game.P1)))
+				r.conn.Close()
+				return
+			}
+			close(again)
+			hung <- lastWord(r)
+		})
+		c, _ := startClient(t, addr, quick)
+		<-again
+		c.Close()
+		if got := <-hung; got != msgBye {
+			t.Fatalf("the host heard %q", got)
+		}
+	})
+}
+
+// lastWord returns the type of the next message, or why there is none.
+func lastWord(r *raw) string {
+	r.conn.SetReadDeadline(time.Now().Add(patience))
+	line, err := r.in.ReadBytes('\n')
+	if err != nil {
+		return err.Error()
+	}
+	m, _ := decode(line)
+	return m.Type
+}
+
+// A host that closes tells every connection, including one that has not been
+// seated yet. That is no reason to doubt that it was a host.
+func TestHostClosesDuringTheHandshake(t *testing.T) {
+	hm, _ := startHost(t, quick)
+	stranger := dialRaw(t, hm)
+	eventually(t, "the connection", func() bool {
+		hm.mu.Lock()
+		defer hm.mu.Unlock()
+		return len(hm.links) == 1
+	})
+	hm.Close()
+	bye := stranger.expect(msgBye)
+
+	addr := fakeHost(t, func(r *raw) { r.read(); r.send(bye) })
+	if _, err := join(t.Context(), "Bo", addr, quick); err == nil || !strings.Contains(err.Error(), "host a new match") {
+		t.Fatalf("err = %v", err)
+	}
+	var returning atomic.Bool
+	addr = fakeHost(t, func(r *raw) {
+		if r.read(); !returning.Swap(true) {
+			r.send(welcomeWith(game.New(game.P1)))
+			r.conn.Close()
+			return
+		}
+		r.send(bye)
+	})
+	_, c := startClient(t, addr, quick)
+	expect[match.RoundStarted](c)
+	expect[match.ConnectionLost](c)
+	if got := expect[match.Ended](c).Reason; got != "Player 1 is no longer hosting this match" {
+		t.Fatalf("ended with %q", got)
+	}
+}
+
+// The longest possible round fills every cell to one below its capacity, which
+// takes 160 orbs; the next one starts a chain that only a win can stop.
+func TestLongestRoundFitsInAMessage(t *testing.T) {
+	var script [2][]game.Pos
+	for i := range game.Size * game.Size {
+		at := game.Pos{Row: i / game.Size, Col: i % game.Size}
+		side, n := 0, game.Capacity(at)-1
+		if len(script[0])+n > 80 {
+			side = 1
+		}
+		for range n {
+			script[side] = append(script[side], at)
+		}
+	}
+	widest := strings.Repeat("<", maxName) // six bytes each in JSON
+	h := &HostMatch{series: match.NewSeries([2]string{widest, widest}), epoch: 1 << 30}
+	h.series.Round, h.series.Wins = 1<<30, [2]int{1 << 30, 1 << 30}
+	for i := range 160 {
+		if _, err := h.series.Play(game.Move{Player: game.Player(1 + i%2), Pos: script[i%2][i/2]}); err != nil {
+			t.Fatal(err)
+		}
+		if h.series.State.Winner() != game.None {
+			t.Fatalf("move %d ended the round", i+1)
+		}
+	}
+	if _, err := h.series.Play(game.Move{Player: game.P1, Pos: script[0][0]}); err != nil {
+		t.Fatal(err)
+	}
+	if h.series.State.Winner() != game.P1 {
+		t.Fatal("a round can outlast 161 moves")
+	}
+	line := encode(message{
+		Type: msgWelcome, Game: magic, Version: ProtocolVersion,
+		Token: strings.Repeat("T", 26), Snapshot: h.snapshot(),
+	})
+	t.Logf("%d bytes", len(line))
+	if len(line) > maxMessage {
+		t.Fatalf("a welcome takes %d bytes", len(line))
+	}
+	m, err := decode(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.Snapshot.restore(); err != nil {
+		t.Fatal(err)
 	}
 }

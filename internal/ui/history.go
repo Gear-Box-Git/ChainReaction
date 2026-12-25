@@ -99,6 +99,9 @@ func (h *history) update(in *input, focused bool) bool {
 	h.track()
 
 	h.target = min(max(h.target, 0), h.maxScroll())
+	if h.maxScroll() == 0 && h.shown == live {
+		h.follow = true // nothing to scroll, so nothing to hold on to
+	}
 	if h.follow {
 		h.target = h.maxScroll()
 	}

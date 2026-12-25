@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math/rand"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -191,5 +192,30 @@ func TestRandomGamesFinishAndReplayIdentically(t *testing.T) {
 func TestReplayRejectsIllegalHistory(t *testing.T) {
 	if _, _, err := Replay(P1, []Move{{P1, at(0, 0)}, {P1, at(0, 0)}}); !errors.Is(err, ErrNotYourTurn) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// One whole game, pinned move by move and as a digest. If this fails, the rules
+// have changed: old and new copies of the game can no longer play each other,
+// so netplay.ProtocolVersion has to change too.
+func TestGoldenGame(t *testing.T) {
+	const script = `A3 E5 F1 E2 C8 A8 H3 H5 C2 B8 D3 D5 A7 D1 G4 F2 H8 H7 H6 G3 C3 F2 B5 G2 E4 B7 A5
+		F6 F3 G7 F4 H5 C4 E1 A7 B3 F3 G8 H1 D6 D3 H5 H2 G6 A2 D6 C5 H5 D4 B6 E6 E8 B4 F7 E4 D6 H3 D5
+		D4 E3 D8 H4 D8 H6 H2 B6 G4 F8 E6 E2 C6 F6 A2 F8 A3 B8 H6 B2 E7 H4 H5 F2 A6 A8 A8 D2 A5 H3 D3
+		G5 A2 B7 D3 E8 A4 H1 H8 E5 A8 H2 B3 D3 E8 G3 H8 H3 E8`
+	s := New(P1)
+	waves, explosions, captured := 0, 0, 0
+	for _, name := range strings.Fields(script) {
+		turn := play(t, s, s.Turn(), at(int(name[1]-'1'), int(name[0]-'A')))
+		waves += len(turn.Waves)
+		explosions += turn.Exploded()
+		captured += turn.Captured
+	}
+	if s.Winner() != P1 || s.MoveCount() != 107 || waves != 47 || explosions != 95 || captured != 58 {
+		t.Errorf("winner %d after %d moves, %d waves, %d explosions and %d captures",
+			s.Winner(), s.MoveCount(), waves, explosions, captured)
+	}
+	if got := s.Hash(); got != 0x46ec76a5f557d90f {
+		t.Errorf("hash = %#x", got)
 	}
 }

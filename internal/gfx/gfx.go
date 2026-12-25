@@ -87,6 +87,14 @@ func (c *Canvas) roundRect(r Rect, radius float64) *vector.Path {
 
 // FillRect fills r with corners of the given radius.
 func (c *Canvas) FillRect(r Rect, radius float64, col color.Color) {
+	if radius == 0 {
+		// A plain quad. Rasterising a path costs far more, and the plain
+		// rectangles are the big ones that dim the whole window.
+		x0, y0 := c.xy(r.X, r.Y)
+		x1, y1 := c.xy(r.X+r.W, r.Y+r.H)
+		vector.FillRect(c.Dst, x0, y0, x1-x0, y1-y0, col, false)
+		return
+	}
 	vector.FillPath(c.Dst, c.roundRect(r, radius), nil, c.options(col))
 }
 

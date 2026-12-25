@@ -107,7 +107,7 @@ func (s *session) handle(e match.Event) {
 		s.asked, s.rematch = true, e.Rematch
 	case match.NewRoundDeclined:
 		s.asking = false
-		s.notice = s.opponentName() + " would rather not"
+		s.notice = s.opponentName() + " declined"
 	case match.ConnectionLost:
 		s.submitted, s.asking, s.asked = false, false, false
 		s.lost = sentence(orDefault(e.Reason, "The connection dropped"))

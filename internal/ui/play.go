@@ -40,6 +40,7 @@ type playScreen struct {
 
 	toast     string
 	toastLeft float64
+	toastTurn int        // how many turns had been played when the toast appeared
 	active    [2]float64 // how far each player's card is lit
 	result    float64    // how far the result has been unrolled
 	booms     int        // explosions of the running chain so far
@@ -124,6 +125,18 @@ func (p *playScreen) askNewRound() {
 	if !p.s.canAsk() {
 		return
 	}
+	if !p.s.networked() && !p.s.settled() {
+		// Finish the running chain first: it may decide the round, and then
+		// there is a result to see and nothing left to restart.
+		p.s.goLive()
+		for !p.s.settled() {
+			p.s.update()
+			p.view.Skip()
+		}
+		if p.s.winner().Valid() {
+			return
+		}
+	}
 	if p.s.networked() || !p.s.running() {
 		p.s.askNewRound()
 		return
@@ -185,6 +198,7 @@ func (p *playScreen) openPrompt(a *App) {
 }
 
 func (p *playScreen) update(a *App, in *input) {
+	reviewing := p.s.review != live
 	p.s.update()
 	p.openPrompt(a)
 
@@ -199,6 +213,9 @@ func (p *playScreen) update(a *App, in *input) {
 	}
 	p.keys(a, behind)
 	p.form.update(a, behind)
+	if reviewing && p.s.review == live {
+		p.form.focusOn(p.grid) // the arrow keys belong to the board again
+	}
 	if behind.click && !p.form.focused(p.history) {
 		// Leave the arrow and space keys to the board after using a button.
 		p.form.focusOn(p.grid)
@@ -276,8 +293,11 @@ func (p *playScreen) sync(a *App) {
 
 func (p *playScreen) animate(a *App, dt float64) {
 	s := p.s
+	if len(s.turns) != p.toastTurn {
+		p.toastLeft = min(p.toastLeft, 0.2) // it was about an earlier position
+	}
 	if n := s.takeNotice(); n != "" {
-		p.toast, p.toastLeft = n, toastTime
+		p.toast, p.toastLeft, p.toastTurn = n, toastTime, len(s.turns)
 	}
 	p.toastLeft = max(0, p.toastLeft-dt)
 	if s.takeWin() {

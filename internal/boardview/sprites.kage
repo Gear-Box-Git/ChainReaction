@@ -130,10 +130,8 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 		l := length(p)
 		bar := cover(segment(p, vec2(-0.5, 0.5)*r, vec2(0.5, -0.5)*r) - 0.11*r)
 		a = max(cover(abs(l-0.86*r)-0.11*r), bar*cover(l-0.86*r))
-	} else if Kind == 12 { // capacity pip, punched into the well floor
-		floor := cover(length(p) - r)
-		lip := cover(length(p-vec2(0, 0.7*Unit))-r) * 0.2
-		return over(vec4(0, 0, 0, 0.8*floor), vec4(vec3(lip), lip))
+	} else if Kind == 12 { // capacity pip
+		a = cover(length(p) - r)
 	}
 	return vec4(a)
 }

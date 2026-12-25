@@ -129,7 +129,7 @@ func (s *sprites) renderBoard(c *gfx.Canvas, l layout, unit float64) {
 			pen.stamp(kWell, x, y, color.NRGBA{255, 255, 255, 255}, 1)
 			// Pips in the corner, laid out as on a die, count what the cell can take.
 			for _, q := range pips(game.Capacity(p)) {
-				pen.sprite(kPip, x+(0.378+q[0]*0.037)*l.well, y+(0.378+q[1]*0.037)*l.well, 1, 1, 0, color.NRGBA{255, 255, 255, 255}, 1, false)
+				pen.sprite(kPip, x+(0.378+q[0]*0.037)*l.well, y+(0.378+q[1]*0.037)*l.well, 1, 1, 0, theme.Muted, 0.5, false)
 			}
 		}
 		drawLabel(labels, l, i, true, theme.Muted, 0.75)

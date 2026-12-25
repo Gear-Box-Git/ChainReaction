@@ -5,6 +5,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 
+	"github.com/Gear-Box-Git/ChainReaction/internal/game"
 	"github.com/Gear-Box-Git/ChainReaction/internal/match"
 )
 
@@ -50,6 +51,9 @@ func TestPlayingByKeyboard(t *testing.T) {
 	if p.s.review != live {
 		t.Fatal("still looking back")
 	}
+	if !p.form.focused(p.grid) {
+		t.Fatal("the arrow keys did not return to the board")
+	}
 
 	restart := key()
 	restart.letters = "r"
@@ -75,6 +79,53 @@ func TestPlayingByKeyboard(t *testing.T) {
 	a.run(key(ebiten.KeyEscape)) // nothing to lose, so no question
 	if _, ok := a.screen.(*titleScreen); !ok {
 		t.Fatalf("on %T", a.screen)
+	}
+}
+
+// A restart during a chain that wins must show the win rather than swallow it.
+func TestRestartDuringWinningChain(t *testing.T) {
+	for _, lookBack := range []bool{false, true} {
+		a := newTestApp()
+		m := match.NewLocal([2]string{"Ada", "Ben"})
+		a.play(m, nil)
+		p := a.screen.(*playScreen)
+		for _, at := range []game.Pos{{}, {Col: 1}} {
+			m.Submit(at)
+			a.run(key())
+		}
+		m.Submit(game.Pos{}) // takes B1, and with it the round
+		a.tick(key())
+		if p.s.winner().Valid() || p.s.chain() == nil {
+			t.Fatal("no chain is running")
+		}
+		if lookBack {
+			a.tick(key(ebiten.KeyPageUp))
+		}
+		restart := key()
+		restart.letters = "r"
+		a.run(restart)
+		if p.confirm != nil || p.s.round != 1 || p.s.review != live || p.s.winner() != game.P1 {
+			t.Fatalf("look back %v: round %d, review %d, winner %v", lookBack, p.s.round, p.s.review, p.s.winner())
+		}
+	}
+}
+
+func TestToastGivesWayToTheNextTurn(t *testing.T) {
+	a := newTestApp()
+	m := match.NewLocal([2]string{"Ada", "Ben"})
+	a.play(m, nil)
+	p := a.screen.(*playScreen)
+	m.Submit(game.Pos{})
+	a.run(key())
+	p.s.place(game.Pos{})
+	a.run(key())
+	if p.toastLeft == 0 {
+		t.Fatal("no word about the refused cell")
+	}
+	m.Submit(game.Pos{Row: 3})
+	a.run(key())
+	if p.toastLeft > 0 {
+		t.Fatalf("%q still showing", p.toast)
 	}
 }
 

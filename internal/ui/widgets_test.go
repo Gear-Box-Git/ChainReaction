@@ -115,6 +115,16 @@ func TestHistoryFollowsUntilScrolled(t *testing.T) {
 	}
 }
 
+func TestHistoryFollowsAgainInANewRound(t *testing.T) {
+	r := newRig(t, both, moves(at(0, 0), at(7, 7)))
+	h := newHistory(r.s, gfx.Rect{W: 300, H: 200})
+	h.update(&input{x: 10, y: 50, wheel: 3}, false) // with nothing to scroll yet
+	h.update(key(), false)
+	if !h.follow {
+		t.Fatal("the wheel stopped a short list from following")
+	}
+}
+
 func TestSettingsRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "settings.json")
 	s := loadSettings(path)

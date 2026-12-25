@@ -43,8 +43,9 @@ type ClientMatch struct {
 var _ match.Match = (*ClientMatch)(nil)
 
 // Join connects to a host and blocks until the match has begun, the attempt
-// failed or ctx is cancelled; ctx has no influence afterwards. The port may be
-// left out of addr. Errors, other than ctx's own, are meant for the player.
+// failed or ctx is cancelled, which can take a moment if the host has to be
+// told; ctx has no influence afterwards. The port may be left out of addr.
+// Errors, other than ctx's own, are meant for the player.
 func Join(ctx context.Context, name, addr string) (*ClientMatch, error) {
 	return join(ctx, name, addr, defaultTiming)
 }
@@ -173,15 +174,19 @@ func (c *ClientMatch) connect(ctx context.Context) (*link, message, error) {
 		return nil, message{}, explainDial(c.addr, err)
 	}
 	l := newLink(conn, c.timing, &c.work)
-	stop := context.AfterFunc(ctx, l.drop)
 	l.send(message{
 		Type: msgHello, Game: magic, Version: ProtocolVersion, Name: c.name, Token: c.token,
 	})
+	// The host may have seated us by the time we give up, so it has to be told.
+	stop := context.AfterFunc(ctx, func() { l.finish(message{Type: msgBye, Reason: codeLeft}) })
 	reply, err := l.receive(c.timing.handshake)
 	if !stop() {
+		l.drain()
 		return nil, message{}, ctx.Err()
 	}
 	switch {
+	case err == nil && reply.Type == msgBye: // the host closed before seating us
+		err = refusedError{code: reply.Reason}
 	case err != nil || reply.Game != magic:
 		err = notAHost(c.addr)
 	case reply.Type == msgRefuse:
