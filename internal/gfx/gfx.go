@@ -3,6 +3,7 @@
 package gfx
 
 import (
+	"image"
 	"image/color"
 	"math"
 
@@ -137,4 +138,13 @@ func (c *Canvas) Text(s string, src *text.GoTextFaceSource, size, x, y float64, 
 // TextWidth measures one line of text in design units.
 func TextWidth(s string, src *text.GoTextFaceSource, size float64) float64 {
 	return text.Advance(s, &text.GoTextFace{Source: src, Size: size})
+}
+
+// Clip returns a canvas that draws in the same place but only inside r.
+func (c *Canvas) Clip(r Rect) *Canvas {
+	x0, y0 := c.ToScreen(r.X, r.Y)
+	x1, y1 := c.ToScreen(r.X+r.W, r.Y+r.H)
+	clip := *c
+	clip.Dst = c.Dst.SubImage(image.Rect(int(x0), int(y0), int(math.Ceil(x1)), int(math.Ceil(y1)))).(*ebiten.Image)
+	return &clip
 }

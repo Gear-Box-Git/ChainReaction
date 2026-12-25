@@ -1,0 +1,139 @@
+//kage:unit pixels
+
+package main
+
+// Every shape on the board, drawn once per window scale into the sprite sheet.
+// The kinds match the constants in sprites.go.
+
+var Kind int
+var Center vec2  // middle of the shape
+var Half vec2    // half extents of boxes; Half.x is the radius of round shapes
+var Radius float // corner radius
+var Unit float   // pixels per design unit, or slightly more on small wells
+var Light vec3
+var Mid vec3
+var Dark vec3
+
+func box(p, half vec2, r float) float {
+	q := abs(p) - half + r
+	return length(max(q, 0)) + min(max(q.x, q.y), 0) - r
+}
+
+func segment(p, a, b vec2) float {
+	ab := b - a
+	return length(p - a - ab*clamp(dot(p-a, ab)/dot(ab, ab), 0, 1))
+}
+
+// cover turns a signed distance in pixels into antialiased coverage.
+func cover(d float) float {
+	return clamp(0.5-d, 0, 1)
+}
+
+func grain(p vec2) float {
+	return fract(sin(dot(floor(p), vec2(12.9898, 78.233)))*43758.5453) - 0.5
+}
+
+func over(top, under vec4) vec4 {
+	return top + under*(1-top.a)
+}
+
+func tray(p vec2) vec4 {
+	d := box(p, Half, Radius)
+	fall := 1 - smoothstep(-6*Unit, 16*Unit, box(p-vec2(0, 5*Unit), Half, Radius))
+	shadow := vec4(0, 0, 0, 0.5*fall*fall)
+	v := p.y/Half.y*0.5 + 0.5
+	c := mix(Light, Mid, v)
+	// A machined edge: light catches the top, the bottom falls into shade.
+	edge := smoothstep(-1.6*Unit, -0.4*Unit, d)
+	c += edge * mix(0.075, -0.03, smoothstep(0.02, 0.5, v))
+	c += grain(p) * 0.008
+	a := cover(d)
+	return over(vec4(c*a, a), shadow)
+}
+
+func well(p vec2) vec4 {
+	d := box(p, Half, Radius)
+	// The far wall throws a shadow on the floor and the near lip catches light.
+	wall := box(p-vec2(0.6, 2.6)*Unit, Half, Radius)
+	shade := smoothstep(-9*Unit, 1*Unit, wall)
+	c := mix(Mid, Dark, shade)
+	c += 0.018 * (1 - smoothstep(0, 1.1, length(p-vec2(0.1, 0.35)*Half.y)/Half.y))
+	c += grain(p) * 0.006
+	a := cover(d)
+	lip := cover(box(p-vec2(0, 1.1)*Unit, Half, Radius)) * 0.10
+	rim := cover(d-0.8*Unit) * 0.35
+	under := over(vec4(vec3(lip), lip), vec4(0, 0, 0, rim))
+	return over(vec4(c*a, a), under)
+}
+
+func orb(p vec2, ringed float) vec4 {
+	r := Half.x
+	q := p / r
+	rr := min(dot(q, q), 1)
+	n := vec3(q, sqrt(1-rr))
+	key := normalize(vec3(-0.42, -0.66, 0.62))
+	d := dot(n, key)
+	base := Mid
+
+	if ringed > 0 {
+		// An inlaid band around an axis that leans towards the light.
+		ang := acos(clamp(dot(n, normalize(vec3(-0.10, -0.16, 1))), -1, 1))
+		band := 1 - smoothstep(0.13, 0.13+1.8/r, abs(ang-0.80))
+		base = mix(base, vec3(0.93, 0.95, 0.96), band*0.92)
+	}
+	lit := smoothstep(-0.55, 0.75, d)
+	c := mix(Dark*(0.45+0.55*base/max(Mid, vec3(0.05))), base, lit)
+	c = mix(c, Light, 0.42*smoothstep(0.55, 1.0, d))
+	// Light bounced off the well floor keeps the shaded side round.
+	bounce := pow(rr, 2.2) * smoothstep(0.1, 0.9, dot(n, normalize(vec3(0.45, 0.75, 0.1))))
+	c += Mid * bounce * 0.38
+	// Darken the limb, then lay a soft window reflection on top.
+	c *= 1 - 0.32*pow(rr, 5)
+	h := dot(n, normalize(key+vec3(0, 0, 1)))
+	c += vec3(1, 0.98, 0.95) * (0.78*smoothstep(0.955, 0.992, h) + 0.16*smoothstep(0.80, 0.97, h))
+	a := cover(length(p) - r)
+	return vec4(clamp(c, 0, 1)*a, a)
+}
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
+	p := dstPos.xy - imageDstOrigin() - Center
+	r := Half.x
+	a := 0.0
+	if Kind == 0 {
+		return tray(p)
+	} else if Kind == 1 {
+		return well(p)
+	} else if Kind == 2 {
+		return orb(p, 0)
+	} else if Kind == 3 {
+		return orb(p, 1)
+	} else if Kind == 4 { // soft disc: shadows and flashes
+		a = 1 - smoothstep(0, r, length(p))
+		a *= a
+	} else if Kind == 5 { // dot: sparks and trails
+		a = 1 - smoothstep(r-1, r+1, length(p))
+	} else if Kind == 6 { // shockwave: crisp outside, feathered inside
+		l := length(p)
+		a = cover(l-r) * pow(clamp(l/r, 0, 1), 24)
+	} else if Kind == 7 { // ownership tint, gathering at the walls
+		d := box(p, Half, Radius)
+		a = cover(d) * (0.32 + 0.68*smoothstep(-0.45*r, 0, d))
+	} else if Kind == 8 { // outline just inside the well
+		a = cover(abs(box(p, Half, Radius)+1.1*Unit) - 1.1*Unit)
+	} else if Kind == 9 { // corner brackets
+		a = cover(abs(box(p, Half, Radius)+1.0*Unit) - 1.0*Unit)
+		a *= clamp(min(abs(p.x), abs(p.y))-0.52*r, 0, 1)
+	} else if Kind == 10 { // chevron pointing right
+		q := vec2(p.x, abs(p.y))
+		a = cover(segment(q, vec2(0.45*r, 0), vec2(-0.45*r, 0.8*r)) - 0.24*r)
+	} else if Kind == 11 { // "not here" badge
+		l := length(p)
+		bar := cover(segment(p, vec2(-0.5, 0.5)*r, vec2(0.5, -0.5)*r) - 0.11*r)
+		a = max(cover(abs(l-0.86*r)-0.11*r), bar*cover(l-0.86*r))
+	} else if Kind == 12 { // capacity pip, punched into the well floor
+		floor := cover(length(p) - r)
+		lip := cover(length(p-vec2(0, 0.7*Unit))-r) * 0.2
+		return over(vec4(0, 0, 0, 0.8*floor), vec4(vec3(lip), lip))
+	}
+	return vec4(a)
+}

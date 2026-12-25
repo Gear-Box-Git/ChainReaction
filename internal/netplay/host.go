@@ -1,0 +1,419 @@
+package netplay
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"net"
+	"strconv"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/Gear-Box-Git/ChainReaction/internal/game"
+	"github.com/Gear-Box-Git/ChainReaction/internal/match"
+)
+
+// maxLinks bounds the connections a host serves at once, most of which can only
+// be strangers that have yet to say hello.
+const maxLinks = 32
+
+// Refusals the engine does not know about, worded like its own.
+const (
+	reasonNoOpponent = "your opponent is not connected"
+	reasonStale      = "the board changed before that move arrived"
+)
+
+// HostMatch is the hosting side of a network match. The host plays P1.
+type HostMatch struct {
+	listener net.Listener
+	timing   timing
+	queue    match.Queue
+	work     sync.WaitGroup
+	done     chan struct{}
+
+	mu      sync.Mutex // guards everything below, and orders events with messages
+	series  *match.Series
+	epoch   int
+	links   map[*link]struct{} // every open connection
+	peer    *link              // the seated opponent's; nil while disconnected
+	token   string             // reclaims the seat; empty until someone first joins
+	expiry  *time.Timer        // ends the match if the opponent stays away
+	request game.Player        // who is waiting for an answer about a new round
+	over    bool
+}
+
+var _ match.Match = (*HostMatch)(nil)
+
+// Host starts listening on all interfaces and returns at once. The match begins
+// with a RoundStarted event when an opponent joins. Port 0 picks a free port.
+func Host(name string, port int) (*HostMatch, error) {
+	return host(name, port, defaultTiming)
+}
+
+func host(name string, port int, t timing) (*HostMatch, error) {
+	listener, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+	if isErrno(err, syscall.EADDRINUSE, wsaAddrInUse) {
+		return nil, fmt.Errorf("Port %d is already in use on this computer, perhaps by another match", port)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("Could not host on port %d: %w", port, err)
+	}
+	h := &HostMatch{
+		listener: listener,
+		timing:   t,
+		done:     make(chan struct{}),
+		series:   match.NewSeries([2]string{cleanName(name, game.P1), ""}),
+		epoch:    1,
+		links:    make(map[*link]struct{}),
+	}
+	h.work.Go(h.accept)
+	return h, nil
+}
+
+// Port returns the TCP port the host listens on.
+func (h *HostMatch) Port() int { return h.listener.Addr().(*net.TCPAddr).Port }
+
+// Connected reports whether an opponent has ever joined.
+func (h *HostMatch) Connected() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.token != ""
+}
+
+// Done is closed once the match is over and its goodbye has been delivered or
+// given up on. Wait for it briefly after Close when the program is about to
+// exit, or the opponent will take the exit for a lost connection.
+func (h *HostMatch) Done() <-chan struct{} { return h.done }
+
+// Controls implements match.Match.
+func (h *HostMatch) Controls(p game.Player) bool { return p == game.P1 }
+
+// Submit implements match.Match.
+func (h *HostMatch) Submit(at game.Pos) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.over {
+		return
+	}
+	if h.peer == nil {
+		h.queue.Push(match.MoveRejected{Reason: reasonNoOpponent})
+		return
+	}
+	if err := h.play(game.Move{Player: game.P1, Pos: at}); err != nil {
+		h.queue.Push(match.MoveRejected{Reason: err.Error()})
+	}
+}
+
+// RequestNewRound implements match.Match. It does nothing while the opponent is
+// disconnected.
+func (h *HostMatch) RequestNewRound() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.peer != nil {
+		h.ask(game.P1)
+	}
+}
+
+// AnswerNewRound implements match.Match. It does nothing if the request it
+// answers has lapsed.
+func (h *HostMatch) AnswerNewRound(accept bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.answer(game.P1, accept)
+}
+
+// Poll implements match.Match.
+func (h *HostMatch) Poll() []match.Event { return h.queue.Drain() }
+
+// Close implements match.Match. The opponent is told that we left.
+func (h *HostMatch) Close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.queue.Drain()
+	h.shut(codeLeft)
+}
+
+// play puts a move by either side through the engine and announces it.
+func (h *HostMatch) play(m game.Move) error {
+	played, err := h.series.Play(m)
+	if err != nil {
+		return err
+	}
+	h.request = game.None
+	h.queue.Push(played)
+	h.peer.send(message{
+		Type: msgPlayed, Epoch: h.epoch, Count: h.series.State.MoveCount(),
+		Player: m.Player, Cell: &m.Pos, Hash: hashOf(h.series.State), Wins: played.Wins,
+	})
+	return nil
+}
+
+// ask records that a side wants a new round. If the other side already asked
+// for the same thing, they agree.
+func (h *HostMatch) ask(by game.Player) {
+	switch h.request {
+	case by:
+	case by.Other():
+		h.newRound()
+	default:
+		h.request = by
+		if by == game.P1 {
+			h.peer.send(message{Type: msgAsk})
+		} else {
+			h.queue.Push(match.NewRoundRequested{Rematch: h.series.State.Winner() != game.None})
+		}
+	}
+}
+
+func (h *HostMatch) answer(by game.Player, accept bool) {
+	switch {
+	case h.request != by.Other():
+	case accept:
+		h.newRound()
+	default:
+		h.request = game.None
+		if by == game.P1 {
+			h.peer.send(message{Type: msgDeclined})
+		} else {
+			h.queue.Push(match.NewRoundDeclined{})
+		}
+	}
+}
+
+func (h *HostMatch) newRound() {
+	h.request = game.None
+	h.epoch++
+	h.queue.Push(h.series.NextRound())
+	h.peer.send(message{Type: msgRound, Snapshot: h.snapshot()})
+}
+
+func (h *HostMatch) snapshot() *snapshot {
+	s := h.series.Snapshot()
+	return &snapshot{
+		Epoch: h.epoch, Round: s.Round, Starter: s.Starter, Moves: s.Moves,
+		Wins: s.Wins, Names: s.Names, Hash: hashOf(h.series.State),
+	}
+}
+
+// end finishes the match for a reason of the network's rather than the user's.
+func (h *HostMatch) end(reason, code string) {
+	if h.over {
+		return
+	}
+	h.queue.Push(match.Ended{Reason: reason})
+	h.shut(code)
+}
+
+// shut releases everything, telling whoever is connected why.
+func (h *HostMatch) shut(code string) {
+	if h.over {
+		return
+	}
+	h.over = true
+	h.peer = nil
+	h.request = game.None
+	h.stopExpiry()
+	h.listener.Close()
+	for l := range h.links {
+		l.finish(message{Type: msgBye, Reason: code})
+	}
+	go func() {
+		h.work.Wait()
+		close(h.done)
+	}()
+}
+
+func (h *HostMatch) stopExpiry() {
+	if h.expiry != nil {
+		h.expiry.Stop()
+		h.expiry = nil
+	}
+}
+
+func (h *HostMatch) accept() {
+	for {
+		conn, err := h.listener.Accept()
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
+		if err != nil { // such as running out of file descriptors
+			time.Sleep(50 * time.Millisecond)
+			continue
+		}
+		h.mu.Lock()
+		if h.over || len(h.links) >= maxLinks {
+			h.mu.Unlock()
+			conn.Close()
+			continue
+		}
+		l := newLink(conn, h.timing, &h.work)
+		h.links[l] = struct{}{}
+		h.mu.Unlock()
+		h.work.Go(func() { h.serve(l) })
+	}
+}
+
+// serve handles one connection for as long as it lasts. Each has a goroutine of
+// its own from the start, so a silent stranger holds up nobody.
+func (h *HostMatch) serve(l *link) {
+	defer func() {
+		l.drain()
+		h.mu.Lock()
+		delete(h.links, l)
+		h.mu.Unlock()
+	}()
+
+	hello, err := l.receive(h.timing.handshake)
+	if err == nil && (hello.Type != msgHello || hello.Game != magic) {
+		err = protocolError("no hello")
+	}
+	if isProtocolError(err) {
+		l.finish(refusal(codeInvalid))
+		return
+	}
+	if err != nil {
+		l.drop()
+		return
+	}
+	if code := h.seat(l, hello); code != "" {
+		l.finish(refusal(code))
+		return
+	}
+	for {
+		m, err := l.receive(h.timing.silence)
+		if err == nil {
+			err = h.handle(l, m)
+		}
+		if err != nil {
+			h.lose(l, err)
+			return
+		}
+	}
+}
+
+func refusal(code string) message {
+	return message{Type: msgRefuse, Game: magic, Version: ProtocolVersion, Reason: code}
+}
+
+// seat gives the opponent's seat to a new connection or returns the code to
+// refuse it with. Once taken, the seat belongs to the holder of the token.
+func (h *HostMatch) seat(l *link, hello message) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch {
+	case hello.Version != ProtocolVersion:
+		return codeVersion
+	case h.over:
+		return codeUnknown
+	case hello.Token != "":
+		if subtle.ConstantTimeCompare([]byte(hello.Token), []byte(h.token)) != 1 {
+			return codeUnknown
+		}
+	case h.token != "":
+		return codeFull
+	default:
+		h.token = rand.Text()
+		h.series.Names[1] = cleanName(hello.Name, game.P2)
+	}
+	if h.peer != nil {
+		// The opponent noticed before we did that the old connection is dead.
+		h.peer.drop()
+	}
+	h.stopExpiry()
+	h.peer = l
+	h.request = game.None
+	h.queue.Push(h.series.Snapshot())
+	l.send(message{
+		Type: msgWelcome, Game: magic, Version: ProtocolVersion,
+		Token: h.token, Snapshot: h.snapshot(),
+	})
+	return ""
+}
+
+// handle acts on a message from the seated opponent. Whatever it claims, the
+// sender is P2.
+func (h *HostMatch) handle(l *link, m message) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.peer != l {
+		return nil
+	}
+	current := m.Epoch == h.epoch && m.Count == h.series.State.MoveCount()
+	switch m.Type {
+	case msgPing:
+	case msgMove:
+		if m.Cell == nil {
+			return protocolError("move without a cell")
+		}
+		if !current {
+			l.send(message{Type: msgRejected, Reason: reasonStale})
+		} else if err := h.play(game.Move{Player: game.P2, Pos: *m.Cell}); err != nil {
+			l.send(message{Type: msgRejected, Reason: err.Error()})
+		}
+	case msgAsk:
+		if current {
+			h.ask(game.P2)
+		}
+	case msgAnswer:
+		if current {
+			h.answer(game.P2, m.Accept)
+		}
+	case msgResync:
+		l.send(message{Type: msgRound, Snapshot: h.snapshot()})
+		if h.request == game.P1 { // the snapshot made the client forget it
+			l.send(message{Type: msgAsk})
+		}
+	case msgBye:
+		h.end(farewell(h.series.Names[1], m.Reason), codeLeft)
+	default:
+		return protocolError("unexpected message")
+	}
+	return nil
+}
+
+// lose reacts to the failure of a connection. A network failure leaves the seat
+// open for its owner; a peer that talks nonsense would only do so again.
+func (h *HostMatch) lose(l *link, err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.peer != l { // replaced, or already saying goodbye
+		return
+	}
+	name := h.series.Names[1]
+	if isProtocolError(err) {
+		h.end(nonsense(name), codeInvalid)
+		return
+	}
+	l.drop()
+	h.peer = nil
+	h.request = game.None
+	h.queue.Push(match.ConnectionLost{Reason: "Lost the connection to " + name})
+
+	var expiry *time.Timer
+	expiry = time.AfterFunc(h.timing.grace, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		// A stopped timer may already have fired and be waiting for the lock.
+		if h.expiry == expiry {
+			h.end(name+" did not come back", codeLeft)
+		}
+	})
+	h.expiry = expiry
+}
+
+func isProtocolError(err error) bool {
+	var p protocolError
+	return errors.As(err, &p)
+}
+
+// farewell explains a goodbye from the named player.
+func farewell(name, code string) string {
+	if code == codeInvalid {
+		return "The match with " + name + " broke down because the two games did not understand each other"
+	}
+	return name + " left the match"
+}
+
+func nonsense(name string) string { return farewell(name, codeInvalid) }
