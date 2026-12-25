@@ -26,6 +26,7 @@ const live = -1
 type session struct {
 	m     match.Match
 	board board
+	hold  bool // a question is open, so the computer should wait
 
 	started  bool
 	state    *game.State
@@ -76,6 +77,9 @@ func (s *session) update() {
 		s.board.Animate(s.turns[s.revealed])
 		s.animating = true
 	}
+	if m, ok := s.m.(match.Paced); ok && !s.hold && s.settled() {
+		m.Proceed()
+	}
 }
 
 func (s *session) handle(e match.Event) {
@@ -124,7 +128,7 @@ func (s *session) start(e match.RoundStarted) {
 		return
 	}
 	*s = session{
-		m: s.m, board: s.board, started: true, state: state, turns: turns,
+		m: s.m, board: s.board, hold: s.hold, started: true, state: state, turns: turns,
 		baseWins: e.Wins, names: e.Names, round: e.Round,
 		winsAt: make([][2]int, len(turns)), revealed: len(turns), review: live,
 	}
@@ -258,15 +262,24 @@ func (s *session) position() game.Board {
 	return s.turns[n-1].Final()
 }
 
-// networked reports whether the opponent is on another machine.
-func (s *session) networked() bool {
-	return !(s.m.Controls(game.P1) && s.m.Controls(game.P2))
+// shared reports whether both players are people at this machine.
+func (s *session) shared() bool {
+	return s.m.Controls(game.P1) && s.m.Controls(game.P2)
 }
+
+// solo reports whether the opponent is the computer.
+func (s *session) solo() bool {
+	_, ok := s.m.(match.Paced)
+	return ok
+}
+
+// networked reports whether the opponent is on another machine.
+func (s *session) networked() bool { return !s.shared() && !s.solo() }
 
 // me is the player on this machine, or None when both are.
 func (s *session) me() game.Player {
 	switch {
-	case !s.networked():
+	case s.shared():
 		return game.None
 	case s.m.Controls(game.P1):
 		return game.P1
@@ -306,7 +319,7 @@ func (s *session) place(p game.Pos) bool {
 		s.board.Skip()
 		return true
 	case !s.canPlay():
-		if t := s.toMove(); t.Valid() && s.networked() && !s.m.Controls(t) {
+		if t := s.toMove(); t.Valid() && !s.m.Controls(t) {
 			s.notice = "Waiting for " + s.name(t)
 		}
 		return false

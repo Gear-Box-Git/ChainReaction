@@ -15,13 +15,14 @@ type titleScreen struct {
 }
 
 func newTitleScreen(a *App) *titleScreen {
-	row := func(i int) gfx.Rect { return gfx.Rect{X: margin, Y: 404 + float64(i)*60, W: 320, H: buttonHeight} }
-	small := func(x, w float64) gfx.Rect { return gfx.Rect{X: x, Y: 608, W: w, H: buttonHeight} }
+	row := func(i int) gfx.Rect { return gfx.Rect{X: margin, Y: 384 + float64(i)*60, W: 320, H: buttonHeight} }
+	small := func(x, w float64) gfx.Rect { return gfx.Rect{X: x, Y: 640, W: w, H: buttonHeight} }
 	s := &titleScreen{sound: a.newSoundButton(small(margin+115, 108))}
 	s.form = newForm(
-		&button{rect: row(0), label: "Play on this computer", kind: primary, menu: true, action: func() { a.show(newSetupScreen(a)) }},
-		&button{rect: row(1), label: "Host a LAN game", menu: true, action: func() { a.show(newHostScreen(a)) }},
-		&button{rect: row(2), label: "Join a LAN game", menu: true, action: func() { a.show(newJoinScreen(a)) }},
+		&button{rect: row(0), label: "Play against the computer", kind: primary, menu: true, action: func() { a.show(newSoloScreen(a)) }},
+		&button{rect: row(1), label: "Two players, one computer", menu: true, action: func() { a.show(newSetupScreen(a)) }},
+		&button{rect: row(2), label: "Host a LAN game", menu: true, action: func() { a.show(newHostScreen(a)) }},
+		&button{rect: row(3), label: "Join a LAN game", menu: true, action: func() { a.show(newJoinScreen(a)) }},
 		&button{rect: small(margin-9, 120), label: "How to play", kind: quiet, action: func() { a.show(newHelpScreen(a)) }},
 		s.sound,
 		&button{rect: small(margin+227, 84), label: "Quit", kind: quiet, action: func() { a.quit = true }},

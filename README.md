@@ -1,8 +1,8 @@
 # Chain Reaction
 
 A two-player strategy game on an 8x8 board. Load cells with orbs until they
-burst, and take your opponent's cells in the blast. Play on one computer or
-across a local network.
+burst, and take your opponent's cells in the blast. Play against the computer,
+against someone beside you, or across a local network.
 
 ![A chain reaction running across the board](docs/chain.png)
 
@@ -26,6 +26,12 @@ To run from source on any desktop, install Go 1.26 or later:
     go run ./cmd/chainreaction
 
 Linux also needs a C compiler and [Ebitengine's libraries](https://ebitengine.org/en/documents/install.html).
+
+## Play against the computer
+
+Choose **Play against the computer** and a level. Easy looks only at its own next
+move and sometimes guesses, Medium considers your answer to it, and Hard plans
+several turns ahead. It runs inside the game and needs no internet connection.
 
 ## Play over a LAN
 
@@ -58,7 +64,8 @@ To skip the menus, start with `-host` or `-join 192.168.1.20`; `-name` and
 | Package | Purpose |
 | --- | --- |
 | `internal/game` | The rules: pure, deterministic, no dependencies |
-| `internal/match` | What the interface needs from a match, and the one-computer match |
+| `internal/match` | What the interface needs from a match, the one-computer match, and the match against the computer |
+| `internal/ai` | The computer opponent: an alpha-beta search with a fixed budget of positions, so a seed always gives the same move |
 | `internal/netplay` | The TCP match. The host validates every move; the client plays only what the host accepted and compares a position hash each time |
 | `internal/boardview` | The animated board |
 | `internal/ui` | Screens, turn history and dialogs |

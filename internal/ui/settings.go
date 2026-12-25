@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+
+	"github.com/Gear-Box-Git/ChainReaction/internal/ai"
 )
 
 // settings is what the game remembers between runs. Losing it only costs some
@@ -12,6 +14,7 @@ type settings struct {
 	Players [2]string `json:"players"` // names used on this computer
 	Name    string    `json:"name"`    // name used on the network
 	Address string    `json:"address"` // last host joined
+	Level   *int      `json:"level"`   // the computer's, or nil before the first game against it
 	Muted   bool      `json:"muted"`
 
 	path string
@@ -33,6 +36,14 @@ func loadSettings(path string) *settings {
 	}
 	s.path = path
 	return s
+}
+
+// level returns the computer's level to suggest.
+func (s *settings) level() int {
+	if s.Level == nil || *s.Level < 0 || *s.Level >= ai.Levels {
+		return int(ai.Medium)
+	}
+	return *s.Level
 }
 
 func (s *settings) save() {

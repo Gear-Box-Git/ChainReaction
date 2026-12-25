@@ -2,9 +2,12 @@ package ui
 
 import (
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 
+	"github.com/Gear-Box-Git/ChainReaction/internal/ai"
 	"github.com/Gear-Box-Git/ChainReaction/internal/game"
 	"github.com/Gear-Box-Git/ChainReaction/internal/match"
 )
@@ -132,6 +135,7 @@ func TestToastGivesWayToTheNextTurn(t *testing.T) {
 func TestMenusByKeyboard(t *testing.T) {
 	a := newTestApp()
 	a.run(key(ebiten.KeyArrowDown))
+	a.run(key(ebiten.KeyArrowDown))
 	a.run(key(ebiten.KeyEnter))
 	if _, ok := a.screen.(*setupScreen); !ok {
 		t.Fatalf("on %T", a.screen)
@@ -142,4 +146,96 @@ func TestMenusByKeyboard(t *testing.T) {
 	if !ok || p.s.name(1) != "Ada" || p.s.name(2) != "Player 2" {
 		t.Fatalf("on %T", a.screen)
 	}
+}
+
+func TestSoloByKeyboard(t *testing.T) {
+	a := newTestApp()
+	a.run(key(ebiten.KeyArrowDown))
+	a.run(key(ebiten.KeyEnter))
+	if _, ok := a.screen.(*soloScreen); !ok {
+		t.Fatalf("on %T", a.screen)
+	}
+	a.run(key(ebiten.KeyTab))
+	a.run(key(ebiten.KeyArrowRight))
+	a.run(key(ebiten.KeyEnter))
+	p, ok := a.screen.(*playScreen)
+	if !ok || !p.s.solo() || p.s.networked() || p.s.me() != game.P1 || a.settings.level() != 2 {
+		t.Fatalf("on %T, level %d", a.screen, a.settings.level())
+	}
+}
+
+// soloFake is a fakeMatch against the computer that counts its cues.
+type soloFake struct {
+	fakeMatch
+	cues int
+}
+
+func (m *soloFake) Proceed() { m.cues++ }
+
+func TestComputerWaitsForThePlayer(t *testing.T) {
+	m := &soloFake{fakeMatch: fakeMatch{controls: onlyP1}}
+	b := &fakeBoard{}
+	s := newSession(m, b, []match.Event{match.RoundStarted{Round: 1, Starter: game.P1}})
+	cued := func() bool {
+		m.cues = 0
+		s.update()
+		return m.cues > 0
+	}
+	m.Push(played(game.P1, at(2, 2)))
+	if cued() {
+		t.Fatal("cued while the player's orb was dropping")
+	}
+	b.finish()
+	s.hold = true
+	if cued() {
+		t.Fatal("cued while a question was open")
+	}
+	s.hold = false
+	if !cued() {
+		t.Fatal("never cued")
+	}
+	m.Push(played(game.P2, at(5, 5)))
+	s.update()
+	b.finish()
+	s.update()
+	s.lookBack(0)
+	if cued() {
+		t.Fatal("cued while the player was looking back")
+	}
+}
+
+// Plays a whole round on the game screen and then the start of a
+// rematch, which the computer opens because it went second before.
+func TestSoloRoundAndRematch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newTestApp()
+		easy := func(b game.Board, me game.Player) game.Pos { return ai.Choose(b, me, ai.Easy, 1) }
+		a.play(match.NewSolo([2]string{"Ada", "Computer"}, easy), nil)
+		p := a.screen.(*playScreen)
+		until := func(what string, done func() bool) {
+			for range 100_000 {
+				if done() {
+					return
+				}
+				if p.s.canPlay() {
+					p.s.place(ai.Choose(p.s.state.Board(), game.P1, ai.Easy, 2))
+				}
+				a.tick(key())
+				time.Sleep(time.Second / 60)
+			}
+			t.Fatalf("waited in vain for %s", what)
+		}
+		until("a winner", func() bool { return p.s.winner().Valid() })
+		if w := p.s.wins(); w[0]+w[1] != 1 {
+			t.Fatalf("score %v", w)
+		}
+		rematch := key()
+		rematch.letters = "r"
+		a.tick(rematch)
+		until("the computer to open", func() bool { return p.s.round == 2 && p.s.revealed > 0 })
+		if m := p.s.turns[0].Move; m.Player != game.P2 {
+			t.Fatalf("%v opened the rematch", m.Player)
+		}
+		a.showTitle()
+	})
 }

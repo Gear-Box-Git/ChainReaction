@@ -199,6 +199,7 @@ func (p *playScreen) openPrompt(a *App) {
 
 func (p *playScreen) update(a *App, in *input) {
 	reviewing := p.s.review != live
+	p.s.hold = p.confirm != nil
 	p.s.update()
 	p.openPrompt(a)
 
@@ -394,10 +395,12 @@ func (p *playScreen) status() (who game.Player, head, sub string) {
 	switch {
 	case !who.Valid():
 		return who, "", sub
-	case !s.networked():
+	case s.shared():
 		return who, s.name(who) + " to move", sub
 	case s.m.Controls(who):
 		return who, "Your turn", sub
+	case s.solo():
+		return who, s.name(who) + " is thinking", sub
 	}
 	return who, "Waiting for " + s.name(who), sub
 }
