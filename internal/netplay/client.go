@@ -19,14 +19,16 @@ const maxResyncs = 2
 
 // ClientMatch is the joining side of a network match. The client plays P2.
 type ClientMatch struct {
-	addr   string
-	name   string
-	timing timing
-	queue  match.Queue
-	work   sync.WaitGroup
-	done   chan struct{}
-	ctx    context.Context // cancelled when the match is over
-	cancel context.CancelFunc
+	dial    func(context.Context) (net.Conn, error)
+	release func() // called once every connection is closed
+	stray   error  // what to say if whatever answers is not a host
+	name    string
+	timing  timing
+	queue   match.Queue
+	work    sync.WaitGroup
+	done    chan struct{}
+	ctx     context.Context // cancelled when the match is over
+	cancel  context.CancelFunc
 
 	mu        sync.Mutex // guards everything below, and orders events with messages
 	link      *link      // nil while disconnected
@@ -55,19 +57,56 @@ func join(ctx context.Context, name, addr string, t timing) (*ClientMatch, error
 	if err != nil {
 		return nil, err
 	}
-	c := &ClientMatch{
-		addr: addr, name: cleanName(name, game.P2), timing: t,
-		done: make(chan struct{}),
-	}
+	return joinVia(ctx, &ClientMatch{
+		dial: func(ctx context.Context) (net.Conn, error) {
+			dialer := net.Dialer{Timeout: t.dial}
+			conn, err := dialer.DialContext(ctx, "tcp", addr)
+			if err != nil && ctx.Err() == nil {
+				err = explainDial(addr, err)
+			}
+			return conn, err
+		},
+		release: func() {},
+		stray:   fmt.Errorf("Something answered at %s, but not a Chain Reaction host: check the address and port", addr),
+		name:    name, timing: t,
+	})
+}
+
+// Dialer is a way to reach the host other than a TCP address. Dial keeps trying
+// until ctx is done, and is called again if the connection is lost. Release
+// ends the connections it made.
+type Dialer interface {
+	Dial(context.Context) (net.Conn, error)
+	Release()
+}
+
+// JoinVia is Join for a host reached through d, which the match takes over even
+// if joining fails.
+func JoinVia(ctx context.Context, name string, d Dialer) (*ClientMatch, error) {
+	return joinVia(ctx, &ClientMatch{
+		dial: d.Dial, release: d.Release,
+		stray: errors.New("The other side answered, but not as a Chain Reaction host: ask for a new invite"),
+		name:  name, timing: defaultTiming,
+	})
+}
+
+// joinVia starts a match described by the fields that stay the same throughout.
+func joinVia(ctx context.Context, c *ClientMatch) (*ClientMatch, error) {
+	c.name = cleanName(c.name, game.P2)
+	c.done = make(chan struct{})
 	l, welcome, err := c.connect(ctx)
 	if err != nil {
+		c.work.Wait()
+		c.release()
 		return nil, err
 	}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	if err := c.resume(l, welcome); err != nil {
 		c.cancel()
 		l.drop()
-		return nil, notAHost(addr)
+		c.work.Wait()
+		c.release()
+		return nil, c.stray
 	}
 	c.work.Go(func() { c.run(l) })
 	return c, nil
@@ -159,19 +198,19 @@ func (c *ClientMatch) shut(code string) {
 	}
 	go func() {
 		c.work.Wait()
+		c.release()
 		close(c.done)
 	}()
 }
 
 // connect dials the host and shakes hands, presenting the token if there is one.
 func (c *ClientMatch) connect(ctx context.Context) (*link, message, error) {
-	dialer := net.Dialer{Timeout: c.timing.dial}
-	conn, err := dialer.DialContext(ctx, "tcp", c.addr)
+	conn, err := c.dial(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, message{}, ctx.Err()
 		}
-		return nil, message{}, explainDial(c.addr, err)
+		return nil, message{}, err
 	}
 	l := newLink(conn, c.timing, &c.work)
 	l.send(message{
@@ -188,11 +227,11 @@ func (c *ClientMatch) connect(ctx context.Context) (*link, message, error) {
 	case err == nil && reply.Type == msgBye: // the host closed before seating us
 		err = refusedError{code: reply.Reason}
 	case err != nil || reply.Game != magic:
-		err = notAHost(c.addr)
+		err = c.stray
 	case reply.Type == msgRefuse:
 		err = refusedError{code: reply.Reason, version: reply.Version}
 	case reply.Type != msgWelcome:
-		err = notAHost(c.addr)
+		err = c.stray
 	default:
 		return l, reply, nil
 	}
@@ -373,10 +412,6 @@ func (e refusedError) Error() string {
 		return "That match already has two players"
 	}
 	return "The host did not accept the connection: ask them to host a new match"
-}
-
-func notAHost(addr string) error {
-	return fmt.Errorf("Something answered at %s, but not a Chain Reaction host: check the address and port", addr)
 }
 
 func explainDial(addr string, err error) error {

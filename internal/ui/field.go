@@ -50,6 +50,12 @@ func (f *field) cursor() ebiten.CursorShapeType { return ebiten.CursorShapeText 
 // value returns the text without surrounding blanks.
 func (f *field) value() string { return strings.TrimSpace(string(f.text)) }
 
+// set replaces the text with s.
+func (f *field) set(s string) {
+	f.text, f.caret, f.all = nil, 0, false
+	f.insert([]rune(strings.TrimSpace(s)))
+}
+
 // insert types r at the caret, dropping what cannot be shown or does not fit.
 func (f *field) insert(r []rune) {
 	r = slices.DeleteFunc(slices.Clone(r), func(c rune) bool { return !typeable(c) })

@@ -2,7 +2,7 @@
 
 A two-player strategy game on an 8x8 board. Load cells with orbs until they
 burst, and take your opponent's cells in the blast. Play against the computer,
-against someone beside you, or across a local network.
+against someone beside you, across a local network, or over the internet.
 
 ![A chain reaction running across the board](docs/chain.png)
 
@@ -33,6 +33,28 @@ Choose **Play against the computer** and a level. Easy looks only at its own nex
 move and sometimes guesses, Medium considers your answer to it, and Hard plans
 several turns ahead. It runs inside the game and needs no internet connection.
 
+## Play over the internet
+
+The two computers connect straight to each other. There is no game server and no
+account.
+
+1. One player chooses **Play over the internet**, then **Invite a friend**, and
+   sends the invite code to the other in any chat program.
+2. The other chooses **Play over the internet**, pastes the code and joins. If
+   the game doesn't start within a few seconds, they send back the reply code on
+   their screen, and the first player pastes it.
+
+Most home connections work without changing any router settings. It fails when
+both routers give every destination a different port, or one does and the other
+is strict about who may answer. That is common on mobile and company networks.
+Turning on UPnP in either router usually fixes it, and then the invite code is
+often enough by itself.
+
+An invite code contains your internet address and lets its holder into the match,
+so send it only to the person you want to play. The match is encrypted. To find
+its own internet address, the game asks public STUN servers run by Google and
+Cloudflare; they see that address and nothing about the match.
+
 ## Play over a LAN
 
 1. One player chooses **Host a LAN game**. The screen shows an address. If
@@ -44,7 +66,7 @@ for a minute and carry on where they left off. A restart or rematch starts once
 both players agree.
 
 To skip the menus, start with `-host` or `-join 192.168.1.20`; `-name` and
-`-port` are optional. Traffic is not encrypted, so play on a network you trust.
+`-port` are optional. LAN traffic is not encrypted, so play on a network you trust.
 
 ## Controls
 
@@ -66,7 +88,8 @@ To skip the menus, start with `-host` or `-join 192.168.1.20`; `-name` and
 | `internal/game` | The rules: pure, deterministic, no dependencies |
 | `internal/match` | What the interface needs from a match, the one-computer match, and the match against the computer |
 | `internal/ai` | The computer opponent: an alpha-beta search with a fixed budget of positions, so a seed always gives the same move |
-| `internal/netplay` | The TCP match. The host validates every move; the client plays only what the host accepted and compares a position hash each time |
+| `internal/netplay` | The match between two machines, over TCP or a connection from `p2p`. The host validates every move; the client plays only what the host accepted and compares a position hash each time |
+| `internal/p2p` | Direct internet connections: invite and reply codes, STUN, UPnP and UDP hole punching, with QUIC on top |
 | `internal/boardview` | The animated board |
 | `internal/ui` | Screens, turn history and dialogs |
 | `internal/sound` | Sound effects, synthesised at start-up |

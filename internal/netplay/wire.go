@@ -1,4 +1,4 @@
-// Package netplay plays a match between two machines on a local network.
+// Package netplay plays a match between two machines.
 //
 // The host owns the only match.Series and is the sole authority: the client
 // sends intentions ("this cell, at this point in the match") and applies
@@ -6,7 +6,8 @@
 // moves alone keep the client's mirror in step; a hash sent with every move
 // proves that they did, and a full resynchronisation repairs it if they did not.
 //
-// The protocol is newline-delimited JSON over TCP. The client opens with
+// The protocol is newline-delimited JSON over TCP, or over whatever
+// connection HostOn and JoinVia are given. The client opens with
 // msgHello and the host answers with msgWelcome or msgRefuse.
 package netplay
 
