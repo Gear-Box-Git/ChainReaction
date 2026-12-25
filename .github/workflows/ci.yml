@@ -38,6 +38,12 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
+      - name: Find this machine's internet address and connect
+        # It depends on public STUN servers, whose bad days are not ours to fix.
+        continue-on-error: true
+        env:
+          P2P_LIVE: 1
+        run: go test -count=1 -v -run TestLive ./internal/p2p
       - run: ./build/build.ps1
       - run: ./build/smoke.ps1
       - uses: actions/upload-artifact@v7

@@ -28,6 +28,7 @@ const (
 // HostMatch is the hosting side of a network match. The host plays P1.
 type HostMatch struct {
 	listener net.Listener
+	release  func() // called once every connection is closed
 	timing   timing
 	queue    match.Queue
 	work     sync.WaitGroup
@@ -60,8 +61,25 @@ func host(name string, port int, t timing) (*HostMatch, error) {
 	if err != nil {
 		return nil, fmt.Errorf("Could not host on port %d: %w", port, err)
 	}
+	return hostOn(name, listener, func() {}, t), nil
+}
+
+// Listener is a way for the opponent to reach the host other than a TCP port.
+// Closing it keeps newcomers out; Release ends the accepted connections too.
+type Listener interface {
+	net.Listener
+	Release()
+}
+
+// HostOn is Host for opponents who arrive through l, which the match takes over.
+func HostOn(name string, l Listener) *HostMatch {
+	return hostOn(name, l, l.Release, defaultTiming)
+}
+
+func hostOn(name string, listener net.Listener, release func(), t timing) *HostMatch {
 	h := &HostMatch{
 		listener: listener,
+		release:  release,
 		timing:   t,
 		done:     make(chan struct{}),
 		series:   match.NewSeries([2]string{cleanName(name, game.P1), ""}),
@@ -69,10 +87,10 @@ func host(name string, port int, t timing) (*HostMatch, error) {
 		links:    make(map[*link]struct{}),
 	}
 	h.work.Go(h.accept)
-	return h, nil
+	return h
 }
 
-// Port returns the TCP port the host listens on.
+// Port returns the TCP port the host listens on. It is not for use after HostOn.
 func (h *HostMatch) Port() int { return h.listener.Addr().(*net.TCPAddr).Port }
 
 // Connected reports whether an opponent has ever joined.
@@ -221,6 +239,7 @@ func (h *HostMatch) shut(code string) {
 	}
 	go func() {
 		h.work.Wait()
+		h.release()
 		close(h.done)
 	}()
 }

@@ -12,7 +12,7 @@ import (
 // outboxSize is far more than a healthy peer ever leaves unread.
 const outboxSize = 64
 
-// link carries messages over one TCP connection. Any goroutine may send, and
+// link carries messages over one connection. Any goroutine may send, and
 // sending never blocks; a single goroutine receives, and must call drain when
 // it is finished with the link.
 type link struct {
@@ -121,7 +121,7 @@ func (l *link) write() {
 		select {
 		case next, open := <-l.outbox:
 			if !open {
-				if c, ok := l.conn.(*net.TCPConn); ok {
+				if c, ok := l.conn.(interface{ CloseWrite() error }); ok {
 					c.CloseWrite()
 				}
 				return
