@@ -20,11 +20,14 @@ type settings struct {
 	path string
 }
 
-// settingsPath returns "" when the system has no place for settings.
-func settingsPath() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return ""
+// settingsPath returns the file to use in dir, or in the user's own directory
+// if dir is empty. It returns "" when the system has no place for settings.
+func settingsPath(dir string) string {
+	if dir == "" {
+		var err error
+		if dir, err = os.UserConfigDir(); err != nil {
+			return ""
+		}
 	}
 	return filepath.Join(dir, "ChainReaction", "settings.json")
 }

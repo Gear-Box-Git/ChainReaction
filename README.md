@@ -21,6 +21,10 @@ against someone beside you, across a local network, or over the internet.
 On Windows, run `ChainReaction.exe`. It is a single file and needs no installer.
 It isn't signed, so Windows may warn about an unknown publisher the first time.
 
+On an Android tablet, open `ChainReaction.apk` and allow the browser or file
+manager to install it. It needs Android 6 or later. The tablet has every way to
+play that the PC has, and the two can play each other over a LAN or the internet.
+
 To run from source on any desktop, install Go 1.26 or later:
 
     go run ./cmd/chainreaction
@@ -35,7 +39,7 @@ several turns ahead. It runs inside the game and needs no internet connection.
 
 ## Play over the internet
 
-The two computers connect straight to each other. There is no game server and no
+The two devices connect straight to each other. There is no game server and no
 account.
 
 1. One player chooses **Play over the internet**, then **Invite a friend**, and
@@ -81,6 +85,10 @@ To skip the menus, start with `-host` or `-join 192.168.1.20`; `-name` and
 | F11 | Full screen |
 | Esc | Back |
 
+On a tablet, tap to place an orb: it lands where you lift your finger. Tap the
+board during a chain to skip the animation. Drag the history to scroll it, and
+tap a turn to see it.
+
 ## Code
 
 | Package | Purpose |
@@ -92,10 +100,13 @@ To skip the menus, start with `-host` or `-join 192.168.1.20`; `-name` and
 | `internal/p2p` | Direct internet connections: invite and reply codes, STUN, UPnP and UDP hole punching, with QUIC on top |
 | `internal/boardview` | The animated board |
 | `internal/ui` | Screens, turn history and dialogs |
+| `android` | The Android app: `bridge` connects the game to Java, `app` holds the activity around it |
 | `internal/sound` | Sound effects, synthesised at start-up |
 
     go test ./...
 
 `build/release.sh` (Linux, macOS) and `build/build.ps1` (Windows) write
-`dist/ChainReaction.exe`. The typefaces, Chakra Petch and Barlow, are under the
+`dist/ChainReaction.exe`. `build/android.sh` writes `dist/ChainReaction.apk`, and
+needs the Android SDK and NDK. An Android update installs only if it is signed
+with the same key as the version before it. The typefaces, Chakra Petch and Barlow, are under the
 SIL Open Font License; the licences are in `internal/theme/fonts`.

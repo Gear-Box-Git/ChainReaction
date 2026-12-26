@@ -118,26 +118,30 @@ func (s *hostScreen) update(a *App, in *input) {
 
 func (s *hostScreen) draw(c *gfx.Canvas) {
 	if s.m == nil {
-		heading(c, "Host a LAN game", "The other player joins from a computer on the same network. You play orange and open the first round.")
+		heading(c, "Host a LAN game", "The other player joins from a computer or tablet on the same network. You play orange and open the first round.")
 		s.form.draw(c)
 		failure(c, s.fail, 480)
 		return
 	}
-	heading(c, "Waiting for a player", "On the other computer, choose Join a LAN game and enter this address.")
+	heading(c, "Waiting for a player", "On the other device, choose Join a LAN game and enter this address.")
 	y := addressY
 	for _, addr := range s.addresses {
 		c.Text(fit(addr, theme.DisplayBold, 48, 448), theme.DisplayBold, 48, margin-2, y, gfx.Left, theme.Text)
 		y += addressStep
 	}
 	if len(s.addresses) == 0 {
-		y = paragraph(c, "This computer does not seem to be on a network. Connect it to the same Wi-Fi or router as the other one, then try again.", margin, y, 560, theme.Text)
+		y = paragraph(c, "This device does not seem to be on a network. Connect it to the same Wi-Fi or router as the other one, then try again.", margin, y, 560, theme.Text)
 	}
 	y += 4
 	if len(s.addresses) > 1 {
-		y = paragraph(c, "This computer is on more than one network. Start with the first address, and try the next if it does not connect.", margin, y, 560, theme.Muted) + 12
+		y = paragraph(c, "This device is on more than one network. Start with the first address, and try the next if it does not connect.", margin, y, 560, theme.Muted) + 12
 	}
 	y = paragraph(c, "Port "+itoa(s.m.Port()), margin, y, 560, theme.Muted) + 12
-	paragraph(c, "Windows may ask whether to let Chain Reaction through the firewall. Allow it on private networks, or nobody can reach you.", margin, y, 560, theme.Muted)
+	if tablet {
+		paragraph(c, "Both devices have to be on the same Wi-Fi. Guest networks often keep devices apart, so use the main one.", margin, y, 560, theme.Muted)
+	} else {
+		paragraph(c, "Windows may ask whether to let Chain Reaction through the firewall. Allow it on private networks, or nobody can reach you.", margin, y, 560, theme.Muted)
+	}
 	s.wait.draw(c, margin+160, 664)
 	s.form.draw(c)
 }

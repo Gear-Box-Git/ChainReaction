@@ -66,6 +66,6 @@ func (s *setupScreen) update(a *App, in *input) {
 }
 
 func (s *setupScreen) draw(c *gfx.Canvas) {
-	heading(c, "Two players, one computer", "Take turns at the same screen. Orange opens the first round, and whoever went second opens the next.")
+	heading(c, "Two players, one screen", "Take turns side by side. Orange opens the first round, and whoever went second opens the next.")
 	s.form.draw(c)
 }

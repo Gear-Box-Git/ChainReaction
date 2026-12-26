@@ -1,0 +1,48 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "io.github.gearboxgit.chainreaction"
+    compileSdk 35
+
+    defaultConfig {
+        // The ID and the signing key are what make a new version an update.
+        applicationId "io.github.gearboxgit.chainreaction"
+        minSdk 23
+        // From 36 on, Android ignores that the game asks for landscape.
+        targetSdk 35
+        versionCode 1 // has to grow with every release
+        versionName "1.0"
+    }
+
+    signingConfigs {
+        release {
+            storeFile file(System.getenv("KEYSTORE") ?: "none")
+            storePassword System.getenv("KEYSTORE_PASSWORD")
+            keyAlias "chainreaction"
+            keyPassword System.getenv("KEYSTORE_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        release {
+            // Without the key the app still runs, but cannot update a released one.
+            signingConfig System.getenv("KEYSTORE") ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    packagingOptions {
+        // Compressed, since the app is passed around as a file.
+        jniLibs.useLegacyPackaging true
+    }
+}
+
+dependencies {
+    implementation files("libs/bridge.aar")
+}

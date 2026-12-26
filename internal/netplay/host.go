@@ -56,7 +56,7 @@ func Host(name string, port int) (*HostMatch, error) {
 func host(name string, port int, t timing) (*HostMatch, error) {
 	listener, err := net.Listen("tcp", ":"+strconv.Itoa(port))
 	if isErrno(err, syscall.EADDRINUSE, wsaAddrInUse) {
-		return nil, fmt.Errorf("Port %d is already in use on this computer, perhaps by another match", port)
+		return nil, fmt.Errorf("Port %d is already in use on this device, perhaps by another match", port)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("Could not host on port %d: %w", port, err)

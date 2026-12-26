@@ -3,6 +3,7 @@ package ui
 
 import (
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -31,6 +32,10 @@ type Options struct {
 	Port  int    // port to host on; 0 means netplay.DefaultPort
 	Host  bool   // start by hosting a game
 	Join  string // start by joining the game at this address
+
+	// For tablets only.
+	System      System
+	SettingsDir string // where to keep the settings
 }
 
 // screen is one full page of the interface.
@@ -55,11 +60,19 @@ type App struct {
 	cursor ebiten.CursorShapeType
 	fade   float64 // 1 right after a change of screen, then falling to 0
 	quit   bool
+
+	// For tablets only.
+	editing *field // waits for an answer to System.EditText
+	edited  atomic.Pointer[string]
+	back    atomic.Bool
+	touches touches
+	online  bool // what System was last told
 }
 
 // New returns the application showing its first screen.
 func New(o Options) *App {
-	a := &App{sound: o.Sound, settings: loadSettings(settingsPath()), port: o.Port, demo: newDemo()}
+	system = o.System
+	a := &App{sound: o.Sound, settings: loadSettings(settingsPath(o.SettingsDir)), port: o.Port, demo: newDemo()}
 	if a.port == 0 {
 		a.port = netplay.DefaultPort
 	}
@@ -98,6 +111,7 @@ func (a *App) Close() {
 func (a *App) show(s screen) {
 	if a.screen != nil {
 		a.screen.close()
+		a.stopEditing()
 	}
 	a.screen = s
 	a.fade = 1
@@ -145,7 +159,8 @@ func (a *App) Update() error {
 	if a.canvas == nil {
 		return nil // nothing has been drawn that could be pointed at
 	}
-	a.in.poll(a.canvas)
+	a.in.poll(a.canvas, &a.touches)
+	a.pollSystem(&a.in)
 	a.tick(&a.in)
 	ebiten.SetCursorShape(a.cursor)
 	if a.quit {
@@ -164,6 +179,7 @@ func (a *App) tick(in *input) {
 		a.demo.update(in.dt)
 	}
 	a.screen.update(a, in)
+	a.reportOnline()
 }
 
 // Draw implements ebiten.Game.

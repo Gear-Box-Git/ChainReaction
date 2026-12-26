@@ -125,6 +125,7 @@ type codeBox struct {
 	code   string
 	y      float64 // top edge
 	copy   *button
+	share  *button
 	copied float64 // seconds left of saying so
 }
 
@@ -138,14 +139,21 @@ func newCodeBox(code string, y float64) *codeBox {
 			}
 		}
 	}
+	if system != nil {
+		b.share = &button{rect: gfx.Rect{X: besideX, Y: y + buttonHeight + 8, W: 96, H: buttonHeight}, label: "Share", kind: primary, action: func() { system.Share(code) }}
+		b.copy.kind = secondary
+	}
 	return b
 }
 
 func (b *codeBox) widgets() []widget {
-	if b.copy == nil {
-		return nil
+	var out []widget
+	for _, w := range []*button{b.copy, b.share} {
+		if w != nil {
+			out = append(out, w)
+		}
 	}
-	return []widget{b.copy}
+	return out
 }
 
 func (b *codeBox) update(dt float64) {
@@ -343,7 +351,11 @@ func (s *inviteScreen) draw(c *gfx.Canvas) {
 	case s.replied:
 		paragraph(c, "Connecting to your friend. This can take a few seconds.", margin, y, 560, theme.Text)
 	default:
-		paragraph(c, "The code they enter gives them a reply code. If they are not connected by then, they send it to you and you enter it here. If Windows asks, let the game through the firewall.", margin, y, 560, theme.Muted)
+		hint := "The code they enter gives them a reply code. If they are not connected by then, they send it to you and you enter it here."
+		if !tablet {
+			hint += " If Windows asks, let the game through the firewall."
+		}
+		paragraph(c, hint, margin, y, 560, theme.Muted)
 	}
 	s.wait.draw(c, margin+160, 700)
 }

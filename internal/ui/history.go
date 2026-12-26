@@ -24,6 +24,11 @@ type history struct {
 	grabbed        bool    // the scrollbar is being dragged
 	grab           float64 // where on the thumb it was taken hold of
 	shown          int     // the reviewed turn that was last scrolled to
+
+	held   bool    // a finger came down on the list and is still there
+	slides bool    // it has moved too far for a tap
+	heldAt float64 // the y it came down at
+	heldTo float64 // the target offset at that time
 }
 
 func newHistory(s *session, rect gfx.Rect) *history {
@@ -69,19 +74,30 @@ func (h *history) thumb() (r gfx.Rect, ok bool) {
 
 func (h *history) update(in *input, focused bool) bool {
 	l := h.list()
-	h.drag(in)
+	if in.touch {
+		h.slide(in)
+	} else {
+		h.drag(in)
+	}
 	if in.over(h.rect) && in.wheel != 0 {
 		h.target -= in.wheel * rowHeight * 2
 		h.follow = h.target >= h.maxScroll()-1
 	}
 
 	h.hover = -1
-	if in.over(l) && in.x < l.X+l.W-20 && !h.grabbed {
+	if in.over(l) && in.x < l.X+l.W-20 && !h.grabbed && !h.slides {
 		if i := int((in.y - l.Y + h.scroll) / rowHeight); i < h.rows() {
 			h.hover = i
 		}
 	}
-	if in.click && h.hover >= 0 && h.hover < h.s.revealed {
+	chosen := in.click
+	if in.touch {
+		chosen = in.release && h.held && !h.slides
+		if in.release {
+			h.held, h.slides = false, false
+		}
+	}
+	if chosen && h.hover >= 0 && h.hover < h.s.revealed {
 		h.s.lookBack(h.hover)
 	}
 	if focused {
@@ -105,7 +121,7 @@ func (h *history) update(in *input, focused bool) bool {
 	if h.follow {
 		h.target = h.maxScroll()
 	}
-	if h.grabbed {
+	if h.grabbed || h.slides {
 		h.scroll = h.target
 	}
 	h.scroll += (h.target - h.scroll) * (1 - math.Exp(-22*in.dt))
@@ -113,6 +129,25 @@ func (h *history) update(in *input, focused bool) bool {
 		h.scroll = h.target
 	}
 	return false
+}
+
+// slide lets a finger move the list itself, as a scrollbar is too thin for one.
+func (h *history) slide(in *input) {
+	const slack = 10
+	if in.click && in.over(h.list()) {
+		h.held, h.slides, h.heldAt, h.heldTo = true, false, in.y, h.target
+	}
+	if !in.down && !in.release {
+		h.held, h.slides = false, false
+	}
+	if !h.held || !in.down && !in.release {
+		return
+	}
+	if by := h.heldAt - in.y; h.slides || math.Abs(by) > slack {
+		h.slides = true
+		h.target = h.heldTo + by
+		h.follow = h.target >= h.maxScroll()-1
+	}
 }
 
 func (h *history) drag(in *input) {

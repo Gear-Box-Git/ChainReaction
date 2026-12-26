@@ -3,6 +3,7 @@ package ui
 import (
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -21,6 +22,7 @@ type input struct {
 	click          bool // the button went down this tick
 	down           bool
 	release        bool
+	touch          bool // the button is really a finger
 	wheel          float64
 	shift, control bool
 	hits           []ebiten.Key // went down this tick
@@ -33,7 +35,7 @@ type input struct {
 const nowhere = -1e6
 
 // silent is what a screen sees while something else has the player's attention.
-func (in *input) silent() *input { return &input{dt: in.dt, x: nowhere, y: nowhere} }
+func (in *input) silent() *input { return &input{dt: in.dt, x: nowhere, y: nowhere, touch: in.touch} }
 
 func (in *input) hit(keys ...ebiten.Key) bool {
 	return slices.ContainsFunc(keys, func(k ebiten.Key) bool { return slices.Contains(in.hits, k) })
@@ -53,16 +55,14 @@ const (
 )
 
 // poll reads the devices, updating in from the previous tick.
-func (in *input) poll(c *gfx.Canvas) {
+func (in *input) poll(c *gfx.Canvas, t *touches) {
 	tps := float64(ebiten.TPS())
 	in.dt = 1 / tps
-	px, py := ebiten.CursorPosition()
-	x, y := c.ToDesign(float64(px), float64(py))
-	in.moved = x != in.x || y != in.y
-	in.x, in.y = x, y
-	in.click = inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
-	in.release = inpututil.IsMouseButtonJustReleased(ebiten.MouseButtonLeft)
-	in.down = ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
+	if tablet {
+		in.pollTouch(c, t)
+	} else {
+		in.pollMouse(c)
+	}
 	_, in.wheel = ebiten.Wheel()
 	in.shift = ebiten.IsKeyPressed(ebiten.KeyShift)
 	in.control = ebiten.IsKeyPressed(ebiten.KeyControl) || ebiten.IsKeyPressed(ebiten.KeyMeta)
@@ -89,4 +89,83 @@ func (in *input) poll(c *gfx.Canvas) {
 			in.letters += strings.ToLower(name)
 		}
 	}
+}
+
+func (in *input) pollMouse(c *gfx.Canvas) {
+	in.moved = false
+	px, py := ebiten.CursorPosition()
+	in.point(c.ToDesign(float64(px), float64(py)))
+	in.click = inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
+	in.release = inpututil.IsMouseButtonJustReleased(ebiten.MouseButtonLeft)
+	in.down = ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
+}
+
+// touches holds what a finger did until the next tick. Ebitengine only knows
+// where fingers are during a tick, so it misses quick taps on a slow tablet, and
+// it never learns that the system took a finger over for a gesture of its own.
+type touches struct {
+	mu     sync.Mutex
+	events []touchEvent
+}
+
+type touchEvent struct {
+	phase TouchPhase
+	x, y  float64 // in pixels
+}
+
+// TouchPhase says what a finger did.
+type TouchPhase int
+
+const (
+	TouchDown TouchPhase = iota
+	TouchMove
+	TouchUp
+	TouchCancel // it was not meant for the game after all
+)
+
+func (t *touches) add(e touchEvent) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.events = append(t.events, e)
+}
+
+// pollTouch makes the finger the pointer. Between touches the pointer is
+// nowhere, so that nothing stays lit.
+func (in *input) pollTouch(c *gfx.Canvas, t *touches) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	in.touch = true
+	in.moved, in.click, in.release = false, false, false
+	if !in.down {
+		in.point(nowhere, nowhere)
+	}
+	for len(t.events) > 0 {
+		e := t.events[0]
+		if in.click && e.phase != TouchMove {
+			return // a tick of its own, however short the tap
+		}
+		t.events = t.events[1:]
+		switch e.phase {
+		case TouchDown:
+			in.click, in.down = true, true
+			in.point(c.ToDesign(e.x, e.y))
+		case TouchMove:
+			if in.down {
+				in.point(c.ToDesign(e.x, e.y))
+			}
+		case TouchUp:
+			// It counts where the finger was last seen.
+			in.release, in.down = in.down, false
+			return
+		case TouchCancel:
+			in.down = false
+			in.point(nowhere, nowhere)
+			return
+		}
+	}
+}
+
+func (in *input) point(x, y float64) {
+	in.moved = in.moved || x != in.x || y != in.y
+	in.x, in.y = x, y
 }

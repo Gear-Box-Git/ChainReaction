@@ -24,7 +24,8 @@ const (
 // Player plays the effects. Its methods must be called from one goroutine, such
 // as the game loop. The zero value is a valid, silent Player.
 type Player struct {
-	ctx    *oto.Context
+	ctx    *oto.Context // nil once it has failed
+	device *oto.Context // the same, but never changed
 	ready  <-chan struct{}
 	fx     effects
 	voices []*oto.Player
@@ -45,7 +46,7 @@ func New() *Player {
 	if err != nil {
 		return &Player{}
 	}
-	return &Player{ctx: ctx, ready: ready, fx: newEffects()}
+	return &Player{ctx: ctx, device: ctx, ready: ready, fx: newEffects()}
 }
 
 // Place plays the tick of player 1 or 2 putting down an orb.
@@ -81,6 +82,22 @@ func (p *Player) SetMuted(muted bool) {
 
 // Muted reports whether the sound is off.
 func (p *Player) Muted() bool { return p.muted }
+
+// Suspend lets go of the audio device while the game is out of sight, and
+// Resume takes it back. Unlike the other methods they may be called from any
+// goroutine.
+func (p *Player) Suspend() {
+	if p.device != nil {
+		p.device.Suspend()
+	}
+}
+
+// Resume undoes Suspend.
+func (p *Player) Resume() {
+	if p.device != nil {
+		p.device.Resume()
+	}
+}
 
 // play starts pcm unless limit voices are already sounding.
 func (p *Player) play(pcm []byte, limit int) {

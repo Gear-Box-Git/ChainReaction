@@ -51,6 +51,7 @@ type grid struct {
 	cell     game.Pos // under the pointer or the keyboard cursor
 	pointing bool     // whether there is such a cell
 	keys     bool     // it was the keyboard that put it there
+	held     bool     // a finger came down on the board and is still there
 }
 
 func (g *grid) bounds() gfx.Rect { return boardRect }
@@ -259,6 +260,12 @@ func (p *playScreen) point(a *App, in *input) {
 		}
 	}
 	act := in.click && over
+	if in.touch {
+		// A finger covers what it points at, so it may still slide to another
+		// cell, or off the board, before it lifts and that counts.
+		act = in.release && p.grid.held && over
+		p.grid.held = in.down && (p.grid.held || in.click && over)
+	}
 	if p.form.focused(p.grid) && p.grid.keys && in.hit(ebiten.KeyEnter, ebiten.KeyNumpadEnter, ebiten.KeySpace) {
 		act = true
 	}
@@ -382,7 +389,11 @@ func (p *playScreen) status() (who game.Player, head, sub string) {
 			sub = count(p.booms, "explosion")
 		}
 		if p.booms > 9 { // long enough for someone to be in a hurry
-			sub += ", click the board to skip"
+			if tablet {
+				sub += ", tap the board to skip"
+			} else {
+				sub += ", click the board to skip"
+			}
 		}
 		return s.chain().Move.Player, "Chain reaction", sub
 	case s.ended != "":
