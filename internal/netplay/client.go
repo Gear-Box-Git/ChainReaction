@@ -421,9 +421,9 @@ func explainDial(addr string, err error) error {
 	case isErrno(err, syscall.ECONNREFUSED, wsaConnRefused):
 		return fmt.Errorf("Nobody is hosting at %s: check the address and that the host is waiting for an opponent", addr)
 	case errors.As(err, &dns):
-		return fmt.Errorf("There is no computer called %q on this network: check the address", dns.Name)
+		return fmt.Errorf("There is no device called %q on this network: check the address", dns.Name)
 	case errors.As(err, &network) && network.Timeout():
-		return fmt.Errorf("No answer from %s: check the address, that both computers are on the same network, and the host's firewall", addr)
+		return fmt.Errorf("No answer from %s: check the address, that both devices are on the same network, and the host's firewall", addr)
 	}
-	return fmt.Errorf("Could not reach %s: check the address and that both computers are on the same network", addr)
+	return fmt.Errorf("Could not reach %s: check the address and that both devices are on the same network", addr)
 }

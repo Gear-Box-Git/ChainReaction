@@ -76,6 +76,9 @@ func (f *form) update(a *App, in *input) {
 	if f.focus >= 0 && !f.widgets[f.focus].enabled() {
 		f.focus = -1
 	}
+	if fl, ok := f.touched(in); ok {
+		a.edit(fl)
+	}
 	var fired func()
 	for i, w := range f.widgets {
 		if w.enabled() && in.over(w.bounds()) {
@@ -95,6 +98,15 @@ func (f *form) update(a *App, in *input) {
 		a.sound.Click()
 		fired()
 	}
+}
+
+// touched returns the field a finger has just tapped, if it was one.
+func (f *form) touched(in *input) (*field, bool) {
+	if !in.touch || !in.release || f.focus < 0 || !in.over(f.widgets[f.focus].bounds()) {
+		return nil, false
+	}
+	fl, ok := f.widgets[f.focus].(*field)
+	return fl, ok
 }
 
 // arrows lets the up and down keys walk the focus, for menus.

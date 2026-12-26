@@ -4,10 +4,13 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"net/url"
 	"sync"
 	"time"
 
 	"github.com/huin/goupnp/dcps/internetgateway2"
+	"github.com/huin/goupnp/httpu"
+	"github.com/huin/goupnp/ssdp"
 )
 
 // gateway is what the UPnP services that open ports have in common.
@@ -23,11 +26,11 @@ type gateway interface {
 // gets to close it.
 const mappingLease = 4 * time.Hour
 
-// openPort asks the router to pass on the given UDP port. It returns the
+// openPort asks one of the routers to pass on the given UDP port. It returns the
 // address the port can be reached at and a function that closes it again, or
 // false if there is no router that would do it.
-func openPort(ctx context.Context, port uint16) (netip.AddrPort, func(), bool) {
-	for g := range gateways(ctx) {
+func openPort(ctx context.Context, port uint16, routers <-chan gateway) (netip.AddrPort, func(), bool) {
+	for g := range routers {
 		external, err := g.GetExternalIPAddressCtx(ctx)
 		if err != nil {
 			continue
@@ -77,6 +80,61 @@ func search[G gateway](ctx context.Context, searches *sync.WaitGroup, found chan
 		}
 	})
 }
+
+// gatewaysFrom does the same from the given addresses of ours. gateways finds
+// those out by itself, which Android does not allow.
+func gatewaysFrom(ctx context.Context, local []netip.Addr) <-chan gateway {
+	found := make(chan gateway, 16)
+	var searches sync.WaitGroup
+	for _, ip := range local {
+		searchFrom(ctx, &searches, found, ip, internetgateway2.URN_WANIPConnection_1, internetgateway2.NewWANIPConnection1ClientsByURLCtx)
+		searchFrom(ctx, &searches, found, ip, internetgateway2.URN_WANIPConnection_2, internetgateway2.NewWANIPConnection2ClientsByURLCtx)
+		searchFrom(ctx, &searches, found, ip, internetgateway2.URN_WANPPPConnection_1, internetgateway2.NewWANPPPConnection1ClientsByURLCtx)
+	}
+	go func() {
+		searches.Wait()
+		close(found)
+	}()
+	return found
+}
+
+func searchFrom[G gateway](ctx context.Context, searches *sync.WaitGroup, found chan<- gateway, ip netip.Addr,
+	service string, connect func(context.Context, *url.URL) ([]G, error)) {
+	searches.Go(func() {
+		client, err := httpu.NewHTTPUClientAddr(ip.String())
+		if err != nil {
+			return
+		}
+		defer client.Close()
+		waiting, cancel := context.WithTimeout(ctx, searchTime)
+		defer cancel()
+		answers, _ := ssdp.RawSearch(waiting, client, service, 3)
+		for _, a := range answers {
+			location, err := a.Location()
+			if err != nil {
+				continue
+			}
+			clients, _ := connect(ctx, location)
+			for _, c := range clients {
+				select {
+				case found <- reached{c, ip.AsSlice()}:
+				default:
+				}
+			}
+		}
+	})
+}
+
+// searchTime is how long routers get to answer.
+const searchTime = 2 * time.Second
+
+// reached is a gateway together with our address that it was found from.
+type reached struct {
+	gateway
+	from net.IP
+}
+
+func (r reached) LocalAddr() net.IP { return r.from }
 
 // shared is the range providers use for customers behind a common address.
 var shared = netip.MustParsePrefix("100.64.0.0/10")

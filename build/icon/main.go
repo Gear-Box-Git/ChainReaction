@@ -1,4 +1,5 @@
 // Command icon draws the application icon: an orange and a blue orb on graphite.
+// Android gets the same tile, and a version without edges to cut its own shape from.
 //
 // Run it from the repository root with
 //
@@ -17,9 +18,12 @@ import (
 )
 
 const (
-	output  = "build/icon.png"
 	size    = 256
 	samples = 4 // per axis and pixel, for smooth edges
+
+	resources = "android/app/src/main/res/"
+	layerSize = 432  // of Android's edgeless version
+	layerZoom = 0.62 // keeps the orbs inside every shape a launcher may cut out
 )
 
 // orb is a glossy ball. Coordinates and lengths are fractions of the icon's width.
@@ -40,11 +44,18 @@ var (
 )
 
 func main() {
-	f, err := os.Create(output)
+	tile := draw(size, 1, onTile)
+	save("build/icon.png", tile)
+	save(resources+"mipmap-xxxhdpi/icon.png", tile)
+	save(resources+"drawable-nodpi/icon_layer.png", draw(layerSize, layerZoom, func(x, y float64) bool { return true }))
+}
+
+func save(name string, img image.Image) {
+	f, err := os.Create(name)
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := png.Encode(f, draw()); err != nil {
+	if err := png.Encode(f, img); err != nil {
 		log.Fatal(err)
 	}
 	if err := f.Close(); err != nil {
@@ -52,24 +63,26 @@ func main() {
 	}
 }
 
-func draw() image.Image {
+// draw renders the part of the picture that inside reports, shrunk by zoom
+// towards its centre.
+func draw(size int, zoom float64, inside func(x, y float64) bool) image.Image {
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
 	for py := range size {
 		for px := range size {
-			img.SetNRGBA(px, py, pixel(px, py))
+			img.SetNRGBA(px, py, pixel(px, py, size, zoom, inside))
 		}
 	}
 	return img
 }
 
-// pixel averages the samples that fall on the tile. Their share is the opacity.
-func pixel(px, py int) color.NRGBA {
+// pixel averages the samples that fall inside. Their share is the opacity.
+func pixel(px, py, size int, zoom float64, inside func(x, y float64) bool) color.NRGBA {
 	var r, g, b, n float64
 	for sy := range samples {
 		for sx := range samples {
-			x := (float64(px) + (float64(sx)+0.5)/samples) / size
-			y := (float64(py) + (float64(sy)+0.5)/samples) / size
-			if !onTile(x, y) {
+			x := ((float64(px)+(float64(sx)+0.5)/samples)/float64(size)-0.5)/zoom + 0.5
+			y := ((float64(py)+(float64(sy)+0.5)/samples)/float64(size)-0.5)/zoom + 0.5
+			if !inside(x, y) {
 				continue
 			}
 			c := shade(x, y)

@@ -22,6 +22,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -53,10 +54,15 @@ var stunServers = []struct {
 
 func internet(local []netip.Addr) network {
 	return network{
-		listen:   func() (net.PacketConn, error) { return net.ListenUDP("udp", nil) },
-		resolve:  resolveServers,
-		openPort: openPort,
-		local:    func() []netip.Addr { return local },
+		listen:  func() (net.PacketConn, error) { return net.ListenUDP("udp", nil) },
+		resolve: resolveServers,
+		openPort: func(ctx context.Context, port uint16) (netip.AddrPort, func(), bool) {
+			if runtime.GOOS == "android" {
+				return openPort(ctx, port, gatewaysFrom(ctx, local))
+			}
+			return openPort(ctx, port, gateways(ctx))
+		},
+		local: func() []netip.Addr { return local },
 	}
 }
 
@@ -123,7 +129,7 @@ type endpoint struct {
 
 type mapping struct{ server, addr netip.AddrPort }
 
-var errOffline = errors.New("Could not find this computer's internet address: check the internet connection, and that the firewall lets the game through")
+var errOffline = errors.New("Could not find this device's internet address: check the internet connection, and that the firewall lets the game through")
 
 // open creates the socket and finds out how it can be reached.
 func open(ctx context.Context, n network, k keys) (*endpoint, error) {

@@ -47,9 +47,16 @@ func normaliseAddr(addr string) (string, error) {
 	return net.JoinHostPort(host, port), nil
 }
 
+// ListAddresses returns the addresses of this machine's network interfaces.
+// Android lets only its own Java API see them, so there the app replaces this
+// before anything else runs.
+var ListAddresses = interfaceAddresses
+
 // LocalAddresses lists this machine's IPv4 addresses that an opponent on the
 // same network might reach it at, the likeliest first.
-func LocalAddresses() []string {
+func LocalAddresses() []string { return lanAddresses(ListAddresses()) }
+
+func interfaceAddresses() []netip.Addr {
 	interfaces, err := net.Interfaces()
 	if err != nil {
 		return nil
@@ -69,7 +76,7 @@ func LocalAddresses() []string {
 			}
 		}
 	}
-	return lanAddresses(ips)
+	return ips
 }
 
 // lanAddresses picks the usable IPv4 addresses, private ranges first.

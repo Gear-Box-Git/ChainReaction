@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"github.com/hajimehoshi/ebiten/v2"
+
 	"github.com/Gear-Box-Git/ChainReaction/internal/game"
 	"github.com/Gear-Box-Git/ChainReaction/internal/gfx"
 	"github.com/Gear-Box-Git/ChainReaction/internal/theme"
@@ -20,20 +22,26 @@ func newTitleScreen(a *App) *titleScreen {
 	s := &titleScreen{sound: a.newSoundButton(small(margin+115, 108))}
 	s.form = newForm(
 		&button{rect: row(0), label: "Play against the computer", kind: primary, menu: true, action: func() { a.show(newSoloScreen(a)) }},
-		&button{rect: row(1), label: "Two players, one computer", menu: true, action: func() { a.show(newSetupScreen(a)) }},
+		&button{rect: row(1), label: "Two players, one screen", menu: true, action: func() { a.show(newSetupScreen(a)) }},
 		&button{rect: row(2), label: "Play over the internet", menu: true, action: func() { a.show(newInternetScreen(a, "", "")) }},
 		&button{rect: row(3), label: "Host a LAN game", menu: true, action: func() { a.show(newHostScreen(a)) }},
 		&button{rect: row(4), label: "Join a LAN game", menu: true, action: func() { a.show(newJoinScreen(a)) }},
 		&button{rect: small(margin-9, 120), label: "How to play", kind: quiet, action: func() { a.show(newHelpScreen(a)) }},
 		s.sound,
-		&button{rect: small(margin+227, 84), label: "Quit", kind: quiet, action: func() { a.quit = true }},
 	)
+	if !tablet { // where apps are left rather than ended
+		s.form.widgets = append(s.form.widgets,
+			&button{rect: small(margin+227, 84), label: "Quit", kind: quiet, action: func() { a.quit = true }})
+	}
 	return s
 }
 
 func (s *titleScreen) close() {}
 
 func (s *titleScreen) update(a *App, in *input) {
+	if system != nil && in.hit(ebiten.KeyEscape) {
+		system.Leave()
+	}
 	if in.letter("m") {
 		a.toggleSound()
 	}

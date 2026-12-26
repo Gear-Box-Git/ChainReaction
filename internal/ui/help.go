@@ -137,6 +137,10 @@ func (s *helpScreen) draw(c *gfx.Canvas) {
 		paragraph(c, captions[i][1], x, figureTop+figureSide+68, figureSide+24, theme.Muted)
 	}
 	c.Text("The pips in a cell's corner show how many orbs it takes to explode.", theme.Body, sizeBody, margin, 616, gfx.Left, theme.Muted)
-	c.Text("Keys: arrows and Enter place an orb, Page Up and Page Down look back through the turns, R restarts, M mutes, F11 fills the screen.", theme.Body, sizeBody, margin, 644, gfx.Left, theme.Muted)
+	if tablet {
+		c.Text("Tap a turn in the list to see the board after it, and tap the board during a chain to skip ahead.", theme.Body, sizeBody, margin, 644, gfx.Left, theme.Muted)
+	} else {
+		c.Text("Keys: arrows and Enter place an orb, Page Up and Page Down look back through the turns, R restarts, M mutes, F11 fills the screen.", theme.Body, sizeBody, margin, 644, gfx.Left, theme.Muted)
+	}
 	s.form.draw(c)
 }
