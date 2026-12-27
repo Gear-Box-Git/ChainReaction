@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -70,6 +71,8 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: ./build/android.sh
+        env:
+          VERSION_CODE: ${{ github.run_number }}
       - name: Let the emulator use the processor's virtualisation
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -93,3 +96,26 @@ jobs:
           name: ChainReaction-android
           path: dist/ChainReaction.apk
           if-no-files-found: error
+
+  publish:
+    # Only what is on main and passed everything reaches the download links.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [linux, windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: publish
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ChainReaction
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: ChainReaction-android
+          path: dist
+      - run: ./build/publish.sh
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
