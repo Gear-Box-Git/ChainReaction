@@ -29,21 +29,15 @@ type soloScreen struct {
 func newSoloScreen(a *App) *soloScreen {
 	s := &soloScreen{
 		name:  newField(columnField(284), "Your name", "Player 1", a.settings.Players[0], nameLimit),
-		level: &choice{rect: columnField(388), label: "Level", chosen: a.settings.level(), hover: -1},
+		level: newLevelChoice(388, a.settings.level()),
 	}
 	s.name.swatch = game.P1
-	for _, l := range levels {
-		s.level.options = append(s.level.options, l.name)
-	}
 	start := func() {
 		level := s.level.chosen
 		a.settings.Players[0] = s.name.value()
 		a.settings.Level = &level
 		a.settings.save()
-		think := func(b game.Board, me game.Player) game.Pos {
-			return ai.Choose(b, me, ai.Level(level), rand.Uint64())
-		}
-		a.play(match.NewSolo([2]string{s.name.value(), "Computer"}, think), nil)
+		a.play(newSoloMatch(s.name.value(), level), nil)
 	}
 	s.form = newForm(s.name, s.level,
 		&button{rect: gfx.Rect{X: margin, Y: 520, W: 160, H: buttonHeight}, label: "Start game", kind: primary, action: start},
@@ -52,6 +46,21 @@ func newSoloScreen(a *App) *soloScreen {
 	s.form.submit = start
 	s.form.focusOn(s.name)
 	return s
+}
+
+func newLevelChoice(y float64, chosen int) *choice {
+	o := &choice{rect: columnField(y), label: "Level", chosen: chosen, hover: -1}
+	for _, l := range levels {
+		o.options = append(o.options, l.name)
+	}
+	return o
+}
+
+// newSoloMatch starts a match between the named player and the computer.
+func newSoloMatch(name string, level int) *match.Solo {
+	return match.NewSolo([2]string{name, "Computer"}, func(b game.Board, me game.Player) game.Pos {
+		return ai.Choose(b, me, ai.Level(level), rand.Uint64())
+	})
 }
 
 func (s *soloScreen) close() {}

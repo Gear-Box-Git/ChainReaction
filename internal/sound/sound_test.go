@@ -11,7 +11,7 @@ import (
 func all(fx effects) map[string][]byte {
 	m := map[string][]byte{
 		"place 1": fx.place[0], "place 2": fx.place[1],
-		"win": fx.win, "click": fx.click, "reject": fx.reject,
+		"win": fx.win, "click": fx.click, "reject": fx.reject, "tick": fx.tick,
 	}
 	for w := range fx.explode {
 		for b := range fx.explode[w] {
@@ -78,6 +78,7 @@ func useAll(p *Player) {
 	p.Win()
 	p.Click()
 	p.Reject()
+	p.Tick()
 }
 
 func TestPlayerNeverFails(t *testing.T) {

@@ -37,6 +37,15 @@ Choose **Play against the computer** and a level. Easy looks only at its own nex
 move and sometimes guesses, Medium considers your answer to it, and Hard plans
 several turns ahead. It runs inside the game and needs no internet connection.
 
+## Play against the clock
+
+Choose **Beat the countdown**, an opponent (the computer or someone beside you)
+and how many seconds each turn gets: 10, unless you pick another number from 5 to
+60. When time runs out, the game places your orb in a random cell you could have
+chosen. The clock waits for animations and for open questions such as "Restart
+this round?", but not while you look back through the history. The computer isn't
+timed.
+
 ## Play over the internet
 
 The two devices connect straight to each other. There is no game server and no

@@ -2,6 +2,8 @@ package ui
 
 import (
 	"fmt"
+	"math"
+	"math/rand/v2"
 
 	"github.com/Gear-Box-Git/ChainReaction/internal/game"
 	"github.com/Gear-Box-Git/ChainReaction/internal/match"
@@ -27,6 +29,10 @@ type session struct {
 	m     match.Match
 	board board
 	hold  bool // a question is open, so the computer should wait
+
+	limit    float64 // seconds the players here have for a turn, or 0 for as long as they like
+	left     float64 // seconds left of the current turn, if there is a limit
+	timedOut bool    // the move on its way was made for a player who ran out of time
 
 	started  bool
 	state    *game.State
@@ -97,10 +103,15 @@ func (s *session) handle(e match.Event) {
 			s.outOfStep(err)
 			return
 		}
+		s.left = s.limit
+		if s.timedOut {
+			s.timedOut = false
+			s.notice = "Time's up! " + s.name(e.Move.Player) + "'s orb went to " + e.Move.Pos.String()
+		}
 		s.turns = append(s.turns, t)
 		s.winsAt = append(s.winsAt, e.Wins)
 	case match.MoveRejected:
-		s.submitted = false
+		s.submitted, s.timedOut = false, false
 		s.notice = capitalise(e.Reason)
 	case match.NewRoundRequested:
 		if s.asking {
@@ -128,7 +139,7 @@ func (s *session) start(e match.RoundStarted) {
 		return
 	}
 	*s = session{
-		m: s.m, board: s.board, hold: s.hold, started: true, state: state, turns: turns,
+		m: s.m, board: s.board, hold: s.hold, limit: s.limit, left: s.limit, started: true, state: state, turns: turns,
 		baseWins: e.Wins, names: e.Names, round: e.Round,
 		winsAt: make([][2]int, len(turns)), revealed: len(turns), review: live,
 	}
@@ -329,6 +340,39 @@ func (s *session) place(p game.Pos) bool {
 	}
 	s.submitted = true
 	s.m.Submit(p)
+	return true
+}
+
+// setLimit gives the players at this machine a number of seconds for each turn.
+func (s *session) setLimit(seconds int) {
+	s.limit = float64(seconds)
+	s.left = s.limit
+}
+
+// counting reports whether a turn is running against the clock. Looking back
+// does not stop it, or that would buy time, but an animation does: the turn has
+// yet to begin then.
+func (s *session) counting() bool {
+	return s.limit > 0 && s.started && s.ended == "" && s.lost == "" && !s.submitted &&
+		(s.settled() || s.review != live) && s.m.Controls(s.state.Turn())
+}
+
+// secondsLeft is what a clock shows: whole seconds, rounded up.
+func (s *session) secondsLeft() int { return int(math.Ceil(s.left)) }
+
+// countDown takes dt seconds off the current turn, unless a question is open.
+// It reports whether time ran out, in which case a random cell is played.
+func (s *session) countDown(dt float64) bool {
+	if s.hold || !s.counting() {
+		return false
+	}
+	if s.left = max(0, s.left-dt); s.left > 0 {
+		return false
+	}
+	s.goLive()
+	cells := s.state.Legal()
+	s.submitted, s.timedOut = true, true
+	s.m.Submit(cells[rand.IntN(len(cells))])
 	return true
 }
 
