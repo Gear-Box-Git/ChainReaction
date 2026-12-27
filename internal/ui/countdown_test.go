@@ -56,6 +56,11 @@ func TestCountdownDuringQuestionsAndReviews(t *testing.T) {
 	if !r.s.countDown(20) || r.s.review != live {
 		t.Fatal("looking back stopped the clock")
 	}
+	r.push(played(game.P1, at(3, 3)))
+	r.s.lookBack(0) // in the middle of the animation
+	if !r.s.countDown(20) || r.s.review != live {
+		t.Fatal("looking back during an animation stopped the clock")
+	}
 	r.push(match.RoundStarted{Round: 1, Starter: game.P1})
 	if r.s.limit != 10 || r.s.left != 10 || r.s.timedOut {
 		t.Fatal("a new round should start with a full clock")

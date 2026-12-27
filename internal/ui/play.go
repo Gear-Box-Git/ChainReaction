@@ -436,10 +436,8 @@ func (p *playScreen) drawStatus(c *gfx.Canvas) {
 	if p.s.review != live {
 		w -= p.back.rect.W + 16
 	}
-	if p.s.limit > 0 && p.s.review == live {
-		if p.s.counting() {
-			c.Text(itoa(p.s.secondsLeft()), theme.DisplayBold, 64, x+w, 64, gfx.Right, p.clockColor())
-		}
+	if p.s.counting() && p.s.review == live {
+		c.Text(itoa(p.s.secondsLeft()), theme.DisplayBold, 64, x+w, 64, gfx.Right, p.clockColor())
 		w -= 92
 	}
 	if who.Valid() {

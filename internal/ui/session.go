@@ -350,10 +350,11 @@ func (s *session) setLimit(seconds int) {
 }
 
 // counting reports whether a turn is running against the clock. Looking back
-// does not stop it, but an animation does: the turn has yet to begin then.
+// does not stop it, or that would buy time, but an animation does: the turn has
+// yet to begin then.
 func (s *session) counting() bool {
 	return s.limit > 0 && s.started && s.ended == "" && s.lost == "" && !s.submitted &&
-		s.settled() && s.m.Controls(s.state.Turn())
+		(s.settled() || s.review != live) && s.m.Controls(s.state.Turn())
 }
 
 // secondsLeft is what a clock shows: whole seconds, rounded up.
