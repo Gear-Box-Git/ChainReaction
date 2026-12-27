@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/Gear-Box-Git/ChainReaction/internal/ai"
 )
@@ -16,6 +17,10 @@ type settings struct {
 	Address string    `json:"address"` // last host joined
 	Level   *int      `json:"level"`   // the computer's, or nil before the first game against it
 	Muted   bool      `json:"muted"`
+
+	// For the countdown game.
+	TurnTime int  `json:"turnTime"` // seconds, or 0 before the first one
+	Friend   bool `json:"friend"`   // played against a person rather than the computer
 
 	path string
 }
@@ -47,6 +52,14 @@ func (s *settings) level() int {
 		return int(ai.Medium)
 	}
 	return *s.Level
+}
+
+// turnTime returns the index in turnTimes to suggest.
+func (s *settings) turnTime() int {
+	if i := slices.Index(turnTimes, s.TurnTime); i >= 0 {
+		return i
+	}
+	return slices.Index(turnTimes, defaultTurnTime)
 }
 
 func (s *settings) save() {

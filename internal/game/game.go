@@ -239,6 +239,20 @@ func (s *State) Validate(m Move) error {
 	return nil
 }
 
+// Legal lists the cells the player to move may place an orb in, in row-major
+// order. It is empty once the game is over.
+func (s *State) Legal() []Pos {
+	var out []Pos
+	for r := range Size {
+		for c := range Size {
+			if p := (Pos{r, c}); s.Validate(Move{Player: s.turn, Pos: p}) == nil {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
 // Play validates and applies m. On error the state is unchanged.
 //
 // Each wave explodes every critical cell at once. Exploding cells lose their

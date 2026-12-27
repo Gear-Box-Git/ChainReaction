@@ -50,7 +50,7 @@ adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
 time.sleep(15)
 
 title = Screen("title")
-title.tap(200, 454)  # Two players, one screen
+title.tap(200, 416)  # Two players, one screen
 title.tap(170, 516)  # Start game
 cell = 441.4, 358.6  # E4
 before = Screen("empty").orange(*cell, 60)

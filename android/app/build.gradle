@@ -12,8 +12,8 @@ android {
         minSdk 23
         // From 36 on, Android ignores that the game asks for landscape.
         targetSdk 35
-        versionCode 1 // has to grow with every release
-        versionName "1.0"
+        versionCode 2 // has to grow with every release
+        versionName "1.1"
     }
 
     signingConfigs {

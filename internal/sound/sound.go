@@ -70,6 +70,9 @@ func (p *Player) Click() { p.play(p.fx.click, maxVoices-reservedVoices) }
 // Reject plays the sound of a move that is not allowed.
 func (p *Player) Reject() { p.play(p.fx.reject, maxVoices-reservedVoices) }
 
+// Tick plays one of the last seconds of a countdown.
+func (p *Player) Tick() { p.play(p.fx.tick, maxVoices-reservedVoices) }
+
 // SetMuted turns the sound off or on. Muting also silences what is playing.
 func (p *Player) SetMuted(muted bool) {
 	p.muted = muted

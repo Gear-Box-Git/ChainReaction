@@ -19,6 +19,7 @@ func (*silence) Explode(int, int)  {}
 func (*silence) Win()              {}
 func (*silence) Click()            {}
 func (*silence) Reject()           {}
+func (*silence) Tick()             {}
 func (s *silence) SetMuted(m bool) { s.muted = m }
 func (s *silence) Muted() bool     { return s.muted }
 

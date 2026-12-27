@@ -22,6 +22,9 @@ var (
 
 const toastTime = 2.4
 
+// hurry is how many seconds before the end the countdown turns urgent.
+const hurry = 3
+
 // playScreen draws a session and turns input into calls on it.
 type playScreen struct {
 	s    *session
@@ -44,6 +47,7 @@ type playScreen struct {
 	active    [2]float64 // how far each player's card is lit
 	result    float64    // how far the result has been unrolled
 	booms     int        // explosions of the running chain so far
+	second    int        // the last one shown by the countdown
 }
 
 // grid makes the board a widget, so that it takes part in the Tab order.
@@ -202,6 +206,9 @@ func (p *playScreen) update(a *App, in *input) {
 	reviewing := p.s.review != live
 	p.s.hold = p.confirm != nil
 	p.s.update()
+	if p.s.countDown(in.dt) {
+		p.grid.held = false // or a finger lifted now would play for the opponent
+	}
 	p.openPrompt(a)
 
 	behind := in
@@ -310,6 +317,13 @@ func (p *playScreen) animate(a *App, dt float64) {
 	p.toastLeft = max(0, p.toastLeft-dt)
 	if s.takeWin() {
 		a.sound.Win()
+	}
+
+	if n := p.s.secondsLeft(); n != p.second {
+		if n < p.second && n > 0 && n <= hurry {
+			a.sound.Tick()
+		}
+		p.second = n
 	}
 
 	var high boardview.Highlight
@@ -422,6 +436,12 @@ func (p *playScreen) drawStatus(c *gfx.Canvas) {
 	if p.s.review != live {
 		w -= p.back.rect.W + 16
 	}
+	if p.s.limit > 0 && p.s.review == live {
+		if p.s.counting() {
+			c.Text(itoa(p.s.secondsLeft()), theme.DisplayBold, 64, x+w, 64, gfx.Right, p.clockColor())
+		}
+		w -= 92
+	}
 	if who.Valid() {
 		orb(c, x+13, 52, 13, who)
 		x += 40
@@ -429,6 +449,13 @@ func (p *playScreen) drawStatus(c *gfx.Canvas) {
 	}
 	c.Text(fitStatus(head, w), theme.DisplayBold, sizeHead, x, 52, gfx.Left, theme.Text)
 	c.Text(fit(sub, theme.Body, sizeBody, w), theme.Body, sizeBody, x, 85, gfx.Left, theme.Muted)
+}
+
+func (p *playScreen) clockColor() color.NRGBA {
+	if p.s.secondsLeft() <= hurry {
+		return theme.Danger
+	}
+	return theme.Text
 }
 
 // fitStatus shortens a long name rather than the words that follow it.
@@ -470,6 +497,13 @@ func (p *playScreen) drawCard(c *gfx.Canvas, who game.Player, y float64) {
 
 	c.Text(itoa(s.wins()[who-1]), theme.DisplayBold, 28, r.X+r.W-20, y+28, gfx.Right, theme.Text)
 	c.Text("rounds won", theme.Body, sizeSmall, r.X+r.W-20, y+54, gfx.Right, theme.Muted)
+
+	if s.counting() && s.state.Turn() == who {
+		bar := gfx.Rect{X: r.X + 14, Y: r.Y + r.H - 11, W: r.W - 28, H: 4}
+		c.FillRect(bar, 2, theme.Alpha(theme.Text, 0.16))
+		bar.W *= s.left / s.limit
+		c.FillRect(bar, min(2, bar.W/2), p.clockColor())
+	}
 }
 
 // drawResult covers the players' cards in the winner's colour, leaving the

@@ -32,6 +32,7 @@ type effects struct {
 	win     []byte
 	click   []byte
 	reject  []byte
+	tick    []byte
 }
 
 func newEffects() effects {
@@ -47,6 +48,7 @@ func newEffects() effects {
 	fx.win = encode(winSound())
 	fx.click = encode(clickSound())
 	fx.reject = encode(rejectSound())
+	fx.tick = encode(tickSound())
 	return fx
 }
 
@@ -109,6 +111,12 @@ func rejectSound() []float64 {
 	addTone(s, 0, note(0)/2, 1, 0.04)
 	addTone(s, 0.085, note(0)/2*math.Pow(2, -3.0/12), 1, 0.05)
 	return finish(s, 0.12)
+}
+
+func tickSound() []float64 {
+	s := silence(0.12)
+	addTone(s, 0, note(7), 1, 0.03)
+	return finish(s, 0.11)
 }
 
 func silence(seconds float64) []float64 {
