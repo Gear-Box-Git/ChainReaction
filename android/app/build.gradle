@@ -12,7 +12,8 @@ android {
         minSdk 23
         // From 36 on, Android ignores that the game asks for landscape.
         targetSdk 35
-        versionCode 2 // has to grow with every release
+        // Has to grow with every release, so GitHub numbers its builds.
+        versionCode((System.getenv("VERSION_CODE") ?: "2").toInteger())
         versionName "1.1"
     }
 

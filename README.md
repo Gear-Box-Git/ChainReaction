@@ -117,5 +117,13 @@ tap a turn to see it.
 `build/release.sh` (Linux, macOS) and `build/build.ps1` (Windows) write
 `dist/ChainReaction.exe`. `build/android.sh` writes `dist/ChainReaction.apk`, and
 needs the Android SDK and NDK. An Android update installs only if it is signed
-with the same key as the version before it. The typefaces, Chakra Petch and Barlow, are under the
+with the same key as the version before it.
+
+GitHub Actions builds and tests every push. When a push to `main` passes,
+`build/publish.sh` puts the Windows and Android builds on the `download` branch,
+where the download links lead. Signing the Android app takes two repository
+secrets, `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD`; until they are set, only
+Windows is published.
+
+The typefaces, Chakra Petch and Barlow, are under the
 SIL Open Font License; the licences are in `internal/theme/fonts`.
