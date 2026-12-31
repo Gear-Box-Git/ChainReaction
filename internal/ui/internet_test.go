@@ -9,7 +9,7 @@ import (
 
 func TestInternetScreenExplainsBadCodes(t *testing.T) {
 	a := newTestApp()
-	for range 4 {
+	for range 3 {
 		a.run(key(ebiten.KeyArrowDown))
 	}
 	a.run(key(ebiten.KeyEnter))

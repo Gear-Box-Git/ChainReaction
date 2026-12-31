@@ -86,34 +86,39 @@ func TestOnlyTurnsMadeHereAreTimed(t *testing.T) {
 	}
 }
 
-func TestCountdownByKeyboard(t *testing.T) {
+func TestTimeSettingByKeyboard(t *testing.T) {
 	a := newTestApp()
-	for range 3 {
-		a.run(key(ebiten.KeyArrowDown))
+	a.show(newSetupScreen(a))
+	s := a.screen.(*setupScreen)
+	if turnTimes[s.time.chosen] != 0 {
+		t.Fatal("a game is timed without being asked to")
 	}
-	a.run(key(ebiten.KeyEnter))
-	s, ok := a.screen.(*countdownScreen)
-	if !ok {
-		t.Fatalf("on %T", a.screen)
-	}
-	if n := turnTimes[s.time.chosen]; n != 10 {
-		t.Fatalf("suggests %d seconds", n)
-	}
-	a.run(key(ebiten.KeyArrowRight)) // a friend
-	for range 3 {
-		a.run(key(ebiten.KeyTab))
-	}
-	a.run(key(ebiten.KeyArrowLeft)) // 5 seconds
+	a.run(key(ebiten.KeyTab))
+	a.run(key(ebiten.KeyTab))
+	a.run(key(ebiten.KeyArrowRight)) // 5 seconds
 	a.run(key(ebiten.KeyEnter))
 	p, ok := a.screen.(*playScreen)
-	if !ok || !p.s.shared() || p.s.limit != 5 || a.settings.TurnTime != 5 {
-		t.Fatalf("on %T, %d seconds", a.screen, a.settings.TurnTime)
+	if !ok || !p.s.shared() || p.s.limit != 5 {
+		t.Fatalf("on %T", a.screen)
 	}
 	for range 6 {
 		a.run(key())
 	}
 	if len(p.s.turns) != 1 {
 		t.Fatalf("%d turns after six seconds", len(p.s.turns))
+	}
+
+	// The game against the computer suggests the same limit, and can drop it.
+	a.show(newSoloScreen(a))
+	if n := turnTimes[a.screen.(*soloScreen).time.chosen]; n != 5 {
+		t.Fatalf("suggests %d seconds", n)
+	}
+	a.run(key(ebiten.KeyTab))
+	a.run(key(ebiten.KeyTab))
+	a.run(key(ebiten.KeyArrowLeft))
+	a.run(key(ebiten.KeyEnter))
+	if p, ok := a.screen.(*playScreen); !ok || !p.s.solo() || p.s.limit != 0 || a.settings.TurnTime != 0 {
+		t.Fatalf("on %T, %d seconds", a.screen, a.settings.TurnTime)
 	}
 }
 

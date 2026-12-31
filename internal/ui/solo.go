@@ -24,24 +24,27 @@ type soloScreen struct {
 	form  *form
 	name  *field
 	level *choice
+	time  *choice
 }
 
 func newSoloScreen(a *App) *soloScreen {
 	s := &soloScreen{
 		name:  newField(columnField(284), "Your name", "Player 1", a.settings.Players[0], nameLimit),
 		level: newLevelChoice(388, a.settings.level()),
+		time:  newTimeChoice(532, a.settings.turnTime()),
 	}
 	s.name.swatch = game.P1
 	start := func() {
 		level := s.level.chosen
 		a.settings.Players[0] = s.name.value()
 		a.settings.Level = &level
+		a.settings.TurnTime = turnTimes[s.time.chosen]
 		a.settings.save()
-		a.play(newSoloMatch(s.name.value(), level), nil)
+		a.playTimed(newSoloMatch(s.name.value(), level), a.settings.TurnTime)
 	}
-	s.form = newForm(s.name, s.level,
-		&button{rect: gfx.Rect{X: margin, Y: 520, W: 160, H: buttonHeight}, label: "Start game", kind: primary, action: start},
-		&button{rect: gfx.Rect{X: margin + 172, Y: 520, W: 104, H: buttonHeight}, label: "Back", kind: quiet, action: a.showTitle},
+	s.form = newForm(s.name, s.level, s.time,
+		&button{rect: gfx.Rect{X: margin, Y: 636, W: 160, H: buttonHeight}, label: "Start game", kind: primary, action: start},
+		&button{rect: gfx.Rect{X: margin + 172, Y: 636, W: 104, H: buttonHeight}, label: "Back", kind: quiet, action: a.showTitle},
 	)
 	s.form.submit = start
 	s.form.focusOn(s.name)
@@ -77,4 +80,5 @@ func (s *soloScreen) draw(c *gfx.Canvas) {
 	heading(c, "Play against the computer", "You are orange and open the first round. Openings then alternate.")
 	s.form.draw(c)
 	c.Text(levels[s.level.chosen].about, theme.Body, sizeBody, margin, 468, gfx.Left, theme.Muted)
+	timeNote(c, 724, s.time)
 }

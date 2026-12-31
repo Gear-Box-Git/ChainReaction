@@ -17,10 +17,8 @@ type settings struct {
 	Address string    `json:"address"` // last host joined
 	Level   *int      `json:"level"`   // the computer's, or nil before the first game against it
 	Muted   bool      `json:"muted"`
-
-	// For the countdown game.
-	TurnTime int  `json:"turnTime"` // seconds, or 0 before the first one
-	Friend   bool `json:"friend"`   // played against a person rather than the computer
+	// TurnTime is the seconds for each turn on this computer, or 0 for no limit.
+	TurnTime int `json:"turnTime"`
 
 	path string
 }
@@ -55,12 +53,7 @@ func (s *settings) level() int {
 }
 
 // turnTime returns the index in turnTimes to suggest.
-func (s *settings) turnTime() int {
-	if i := slices.Index(turnTimes, s.TurnTime); i >= 0 {
-		return i
-	}
-	return slices.Index(turnTimes, defaultTurnTime)
-}
+func (s *settings) turnTime() int { return max(0, slices.Index(turnTimes, s.TurnTime)) }
 
 func (s *settings) save() {
 	data, err := json.MarshalIndent(s, "", "  ")
