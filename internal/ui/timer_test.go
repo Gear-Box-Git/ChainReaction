@@ -9,24 +9,21 @@ import (
 	"github.com/Gear-Box-Git/ChainReaction/internal/match"
 )
 
-func TestCountdownPlaysALegalMove(t *testing.T) {
-	r := newRig(t, both, moves(at(0, 0)))
-	r.s.setLimit(10)
-	if r.s.countDown(9.9) || r.s.secondsLeft() != 1 || len(r.m.submitted) != 0 {
+func TestCountdown(t *testing.T) {
+	r := newTimedRig(t, both, moves(at(0, 0)))
+	if r.s.countDown(9.9) || r.s.secondsLeft() != 1 || r.m.timeUps != 0 {
 		t.Fatal("ran out early")
 	}
-	if !r.s.countDown(0.2) || len(r.m.submitted) != 1 {
-		t.Fatal("no move was made")
+	if !r.s.countDown(0.2) || r.m.timeUps != 1 {
+		t.Fatal("the match was not told")
 	}
-	to := r.m.submitted[0]
-	if r.s.state.Validate(game.Move{Player: game.P2, Pos: to}) != nil {
-		t.Fatalf("%v is not legal", to)
+	if r.s.countDown(20) || r.s.place(at(4, 4)) || r.m.timeUps != 1 || len(r.m.submitted) != 0 {
+		t.Fatal("acted again before the match answered")
 	}
-	if r.s.countDown(20) || r.s.place(at(4, 4)) || len(r.m.submitted) != 1 {
-		t.Fatal("a second move was made")
-	}
-	r.push(played(game.P2, to))
-	if n := r.s.takeNotice(); n != "Time's up! Ben's orb went to "+to.String() {
+	late := played(game.P2, at(3, 3))
+	late.TimedOut = true
+	r.push(late)
+	if n := r.s.takeNotice(); n != "Time's up! Ben's orb went to D4" {
 		t.Fatalf("notice = %q", n)
 	}
 	if r.s.countDown(20) {
@@ -44,8 +41,7 @@ func TestCountdownPlaysALegalMove(t *testing.T) {
 }
 
 func TestCountdownDuringQuestionsAndReviews(t *testing.T) {
-	r := newRig(t, both, moves(at(0, 0), at(7, 7)))
-	r.s.setLimit(10)
+	r := newTimedRig(t, both, moves(at(0, 0), at(7, 7)))
 	r.s.hold = true
 	r.s.countDown(20)
 	if r.s.left != 10 {
@@ -61,24 +57,31 @@ func TestCountdownDuringQuestionsAndReviews(t *testing.T) {
 	if !r.s.countDown(20) || r.s.review != live {
 		t.Fatal("looking back during an animation stopped the clock")
 	}
-	r.push(match.RoundStarted{Round: 1, Starter: game.P1})
-	if r.s.limit != 10 || r.s.left != 10 || r.s.timedOut {
+	r.push(match.RoundStarted{Round: 1, Starter: game.P1, TurnTime: 10})
+	if r.s.limit != 10 || r.s.left != 10 {
 		t.Fatal("a new round should start with a full clock")
 	}
 }
 
 func TestOnlyTurnsMadeHereAreTimed(t *testing.T) {
-	r := newRig(t, onlyP1, moves(at(0, 0)))
-	r.s.setLimit(10)
+	r := newTimedRig(t, onlyP1, moves(at(0, 0)))
 	if r.s.countDown(20) {
 		t.Fatal("moved for the opponent")
+	}
+	if r.s.left != 0 {
+		t.Fatal("the opponent's clock is not shown")
+	}
+	r.push(played(game.P2, at(3, 3)))
+	r.finish()
+	r.s.hold = true // the opponent should not have to wait for an answer
+	if !r.s.countDown(20) {
+		t.Fatal("a question stopped the clock of a network match")
 	}
 	r = newRig(t, both, nil)
 	if r.s.countDown(1000) {
 		t.Fatal("a match without a limit ran out of time")
 	}
-	r = newRig(t, both, almostWon)
-	r.s.setLimit(10)
+	r = newTimedRig(t, both, almostWon)
 	r.push(winning)
 	r.finish()
 	if r.s.countDown(20) {
@@ -125,7 +128,7 @@ func TestTimeSettingByKeyboard(t *testing.T) {
 // A finger still on the board when time runs out must not play for the opponent.
 func TestCountdownDropsTheTouch(t *testing.T) {
 	a, _ := newTabletApp(t)
-	a.playTimed(match.NewLocal([2]string{"Ada", "Ben"}), 5)
+	a.play(match.NewLocal([2]string{"Ada", "Ben"}, 5), nil)
 	p := a.screen.(*playScreen)
 	finger := func() *input {
 		in := key()

@@ -14,6 +14,7 @@ import (
 type hostScreen struct {
 	form *form
 	name *field
+	time *choice
 	fail string
 
 	m         *netplay.HostMatch // nil until hosting
@@ -24,11 +25,14 @@ type hostScreen struct {
 }
 
 func newHostScreen(a *App) *hostScreen {
-	s := &hostScreen{name: newField(columnField(284), "Your name", "Player 1", a.settings.Name, nameLimit)}
+	s := &hostScreen{
+		name: newField(columnField(284), "Your name", "Player 1", a.settings.Name, nameLimit),
+		time: newTimeChoice(388, a.settings.turnTime()),
+	}
 	start := func() { s.start(a) }
-	s.form = newForm(s.name,
-		&button{rect: gfx.Rect{X: margin, Y: 388, W: 200, H: buttonHeight}, label: "Open the game", kind: primary, action: start},
-		&button{rect: gfx.Rect{X: margin + 212, Y: 388, W: 104, H: buttonHeight}, label: "Back", kind: quiet, action: a.showTitle},
+	s.form = newForm(s.name, s.time,
+		&button{rect: gfx.Rect{X: margin, Y: 492, W: 200, H: buttonHeight}, label: "Open the game", kind: primary, action: start},
+		&button{rect: gfx.Rect{X: margin + 212, Y: 492, W: 104, H: buttonHeight}, label: "Back", kind: quiet, action: a.showTitle},
 	)
 	s.form.submit = start
 	s.form.focusOn(s.name)
@@ -44,8 +48,9 @@ const (
 
 func (s *hostScreen) start(a *App) {
 	a.settings.Name = s.name.value()
+	a.settings.TurnTime = turnTimes[s.time.chosen]
 	a.settings.save()
-	m, err := netplay.Host(orDefault(s.name.value(), "Player 1"), a.port)
+	m, err := netplay.Host(orDefault(s.name.value(), "Player 1"), a.port, a.settings.TurnTime)
 	if err != nil {
 		s.fail = sentence(err.Error())
 		return
@@ -120,7 +125,8 @@ func (s *hostScreen) draw(c *gfx.Canvas) {
 	if s.m == nil {
 		heading(c, "Host a LAN game", "The other player joins from a computer or tablet on the same network. You play orange and open the first round.")
 		s.form.draw(c)
-		failure(c, s.fail, 480)
+		timeNote(c, margin, 580, s.time)
+		failure(c, s.fail, 616)
 		return
 	}
 	heading(c, "Waiting for a player", "On the other device, choose Join a LAN game and enter this address.")

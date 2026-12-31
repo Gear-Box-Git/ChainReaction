@@ -38,34 +38,37 @@ func homeAddresses() []netip.Addr {
 type internetScreen struct {
 	form         *form
 	name, invite *field
+	time         *choice // for the matches we invite to
 	fail         string
 }
 
 func newInternetScreen(a *App, invite, fail string) *internetScreen {
 	s := &internetScreen{
-		name:   newField(columnField(284), "Your name", "Player", a.settings.Name, nameLimit),
-		invite: newField(columnField(476), "Or enter a friend's invite code", "Paste the code here", invite, codeLimit),
+		name:   newField(columnField(280), "Your name", "Player", a.settings.Name, nameLimit),
+		invite: newField(columnField(568), "Or enter a friend's invite code", "Paste the code here", invite, codeLimit),
+		time:   newTimeChoice(384, a.settings.turnTime()),
 		fail:   fail,
 	}
+	s.time.label = "Seconds per turn when you invite"
 	create := func() {
 		s.remember(a)
 		a.show(newInviteScreen(a))
 	}
 	join := func() { s.join(a) }
-	s.form = newForm(s.name,
-		&button{rect: gfx.Rect{X: margin, Y: 356, W: 200, H: buttonHeight}, label: "Invite a friend", kind: primary, action: create},
+	s.form = newForm(s.name, s.time,
+		&button{rect: gfx.Rect{X: margin, Y: 456, W: 200, H: buttonHeight}, label: "Invite a friend", kind: primary, action: create},
 		s.invite)
 	if clipboardAvailable() {
-		s.form.widgets = append(s.form.widgets, pasteButton(476, func(code string) {
+		s.form.widgets = append(s.form.widgets, pasteButton(568, func(code string) {
 			s.invite.set(code)
 			join()
 		}))
 	}
 	s.form.widgets = append(s.form.widgets,
-		&button{rect: gfx.Rect{X: margin, Y: 548, W: 160, H: buttonHeight}, label: "Join", action: join},
-		&button{rect: gfx.Rect{X: margin + 172, Y: 548, W: 104, H: buttonHeight}, label: "Back", kind: quiet, action: a.showTitle})
+		&button{rect: gfx.Rect{X: margin, Y: 636, W: 160, H: buttonHeight}, label: "Join", action: join},
+		&button{rect: gfx.Rect{X: margin + 172, Y: 636, W: 104, H: buttonHeight}, label: "Back", kind: quiet, action: a.showTitle})
 	s.form.submit = func() {
-		if s.invite.value() == "" && s.form.focused(s.name) {
+		if s.invite.value() == "" && (s.form.focused(s.name) || s.form.focused(s.time)) {
 			create()
 		} else {
 			join()
@@ -80,6 +83,7 @@ func newInternetScreen(a *App, invite, fail string) *internetScreen {
 
 func (s *internetScreen) remember(a *App) {
 	a.settings.Name = s.name.value()
+	a.settings.TurnTime = turnTimes[s.time.chosen]
 	a.settings.save()
 }
 
@@ -109,7 +113,8 @@ func (s *internetScreen) update(a *App, in *input) {
 func (s *internetScreen) draw(c *gfx.Canvas) {
 	heading(c, "Play over the internet", "Connect straight to a friend, wherever they are. One of you sends an invite and the other uses it.")
 	s.form.draw(c)
-	failure(c, s.fail, 640)
+	timeNote(c, margin+216, 480, s.time)
+	failure(c, s.fail, 724)
 }
 
 // pasteButton hands the clipboard to use. y is that of the field beside it.
@@ -245,7 +250,7 @@ func cancelInternet(a *App) *button {
 func (s *inviteScreen) open(a *App, h *p2p.Host) {
 	s.preparing = nil
 	s.link = h
-	s.m = netplay.HostOn(orDefault(a.settings.Name, "Player 1"), h)
+	s.m = netplay.HostOn(orDefault(a.settings.Name, "Player 1"), a.settings.TurnTime, h)
 	a.match = s.m // so that quitting right after waits for the router's port to close
 	s.box = newCodeBox(h.Invite(), 268)
 	y := s.box.bottom() + 64

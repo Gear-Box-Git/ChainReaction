@@ -13,6 +13,7 @@ type fakeMatch struct {
 	match.Queue
 	controls  []game.Player
 	submitted []game.Pos
+	timeUps   int
 	requests  int
 	answers   []bool
 }
@@ -26,6 +27,7 @@ func (m *fakeMatch) Controls(p game.Player) bool {
 	return false
 }
 func (m *fakeMatch) Submit(at game.Pos)         { m.submitted = append(m.submitted, at) }
+func (m *fakeMatch) TimeUp()                    { m.timeUps++ }
 func (m *fakeMatch) RequestNewRound()           { m.requests++ }
 func (m *fakeMatch) AnswerNewRound(accept bool) { m.answers = append(m.answers, accept) }
 func (m *fakeMatch) Poll() []match.Event        { return m.Drain() }
@@ -59,6 +61,13 @@ type rig struct {
 func newRig(t *testing.T, controls []game.Player, played []game.Move) *rig {
 	r := &rig{t: t, m: &fakeMatch{controls: controls}, b: &fakeBoard{}}
 	r.s = newSession(r.m, r.b, []match.Event{match.RoundStarted{Round: 1, Starter: game.P1, Moves: played, Names: [2]string{"Ada", "Ben"}}})
+	return r
+}
+
+// newTimedRig is newRig with ten seconds for each turn.
+func newTimedRig(t *testing.T, controls []game.Player, played []game.Move) *rig {
+	r := newRig(t, controls, nil)
+	r.push(match.RoundStarted{Round: 1, Starter: game.P1, Moves: played, Names: [2]string{"Ada", "Ben"}, TurnTime: 10})
 	return r
 }
 

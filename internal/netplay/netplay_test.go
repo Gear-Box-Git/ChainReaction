@@ -542,7 +542,7 @@ func TestJoinErrors(t *testing.T) {
 
 func TestPortInUse(t *testing.T) {
 	hm, _ := startHost(t, quick)
-	if _, err := Host("Cy", hm.Port()); err == nil || !strings.Contains(err.Error(), "already in use") {
+	if _, err := Host("Cy", hm.Port(), 0); err == nil || !strings.Contains(err.Error(), "already in use") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -550,7 +550,7 @@ func TestPortInUse(t *testing.T) {
 func TestNoGoroutineLeaks(t *testing.T) {
 	before := runtime.NumGoroutine()
 	for range 3 {
-		h, err := host("Ann", 0, quick)
+		h, err := host("Ann", 0, 0, quick)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -744,7 +744,7 @@ func TestLongestRoundFitsInAMessage(t *testing.T) {
 		}
 	}
 	widest := strings.Repeat("<", maxName) // six bytes each in JSON
-	h := &HostMatch{series: match.NewSeries([2]string{widest, widest}), epoch: 1 << 30}
+	h := &HostMatch{series: match.NewSeries([2]string{widest, widest}, maxTurnTime), epoch: 1 << 30}
 	h.series.Round, h.series.Wins = 1<<30, [2]int{1 << 30, 1 << 30}
 	for i := range 160 {
 		if _, err := h.series.Play(game.Move{Player: game.Player(1 + i%2), Pos: script[i%2][i/2]}); err != nil {

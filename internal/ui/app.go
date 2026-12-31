@@ -125,12 +125,6 @@ func (a *App) play(m match.Match, events []match.Event) {
 	a.show(newPlayScreen(a, m, events))
 }
 
-// playTimed is play with a number of seconds for each turn, or 0 for no limit.
-func (a *App) playTimed(m match.Match, seconds int) {
-	a.play(m, nil)
-	a.screen.(*playScreen).s.setLimit(seconds)
-}
-
 // showsDemo reports whether the current screen leaves room for the demo.
 func (a *App) showsDemo() bool {
 	switch a.screen.(type) {

@@ -58,7 +58,7 @@ func newSetupScreen(a *App) *setupScreen {
 		a.settings.Players = names
 		a.settings.TurnTime = turnTimes[s.time.chosen]
 		a.settings.save()
-		a.playTimed(match.NewLocal(names), a.settings.TurnTime)
+		a.play(match.NewLocal(names, a.settings.TurnTime), nil)
 	}
 	s.form = newForm(s.names[0], s.names[1], s.time,
 		&button{rect: gfx.Rect{X: margin, Y: 596, W: 160, H: buttonHeight}, label: "Start game", kind: primary, action: start},
@@ -82,12 +82,12 @@ func (s *setupScreen) update(a *App, in *input) {
 func (s *setupScreen) draw(c *gfx.Canvas) {
 	heading(c, "Two players, one screen", "Take turns side by side. Orange opens the first round, and whoever went second opens the next.")
 	s.form.draw(c)
-	timeNote(c, 684, s.time)
+	timeNote(c, margin, 684, s.time)
 }
 
-// timeNote says below a form what running out of time means, if there is a limit.
-func timeNote(c *gfx.Canvas, y float64, time *choice) {
+// timeNote says what running out of time means, if there is a limit.
+func timeNote(c *gfx.Canvas, x, y float64, time *choice) {
 	if time.chosen > 0 {
-		c.Text("If time runs out, the orb goes to a random cell.", theme.Body, sizeBody, margin, y, gfx.Left, theme.Muted)
+		c.Text("If time runs out, the orb goes to a random cell.", theme.Body, sizeBody, x, y, gfx.Left, theme.Muted)
 	}
 }

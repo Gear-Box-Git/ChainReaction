@@ -186,7 +186,7 @@ func TestMatch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld()
 		h := invite(t, w, byPort, false)
-		host := netplay.HostOn("Ann", h)
+		host := netplay.HostOn("Ann", 0, h)
 		g := accept(t, w, h.Invite(), byPort)
 		if err := h.AddReply(g.Reply()); err != nil {
 			t.Fatal(err)

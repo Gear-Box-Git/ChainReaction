@@ -7,7 +7,7 @@ import (
 )
 
 func TestLocalRoundsAndScore(t *testing.T) {
-	l := NewLocal([2]string{"Ann", "Bo"})
+	l := NewLocal([2]string{"Ann", "Bo"}, 0)
 	start := l.Poll()[0].(RoundStarted)
 	if start.Round != 1 || start.Starter != game.P1 || start.Names[1] != "Bo" {
 		t.Fatalf("start = %+v", start)
@@ -32,5 +32,26 @@ func TestLocalRoundsAndScore(t *testing.T) {
 	l.RequestNewRound()
 	if r := l.Poll()[0].(RoundStarted); r.Round != 2 || r.Starter != game.P2 || r.Wins != [2]int{1, 0} {
 		t.Fatalf("rematch = %+v", r)
+	}
+}
+
+func TestTimeUpPlaysARandomLegalMove(t *testing.T) {
+	seen := map[game.Pos]bool{}
+	for range 50 {
+		l := NewLocal([2]string{"Ann", "Bo"}, 10)
+		l.Submit(game.Pos{})
+		l.TimeUp()
+		ev := l.Poll()
+		if n := ev[0].(RoundStarted).TurnTime; n != 10 {
+			t.Fatalf("%d seconds per turn", n)
+		}
+		m := ev[2].(MovePlayed)
+		if !m.TimedOut || m.Move.Player != game.P2 || m.Move.Pos == (game.Pos{}) {
+			t.Fatalf("move = %+v", m)
+		}
+		seen[m.Move.Pos] = true
+	}
+	if len(seen) < 10 {
+		t.Fatalf("only ever picks %v", seen)
 	}
 }

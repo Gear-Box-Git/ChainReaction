@@ -40,7 +40,7 @@ func newSoloScreen(a *App) *soloScreen {
 		a.settings.Level = &level
 		a.settings.TurnTime = turnTimes[s.time.chosen]
 		a.settings.save()
-		a.playTimed(newSoloMatch(s.name.value(), level), a.settings.TurnTime)
+		a.play(newSoloMatch(s.name.value(), level, a.settings.TurnTime), nil)
 	}
 	s.form = newForm(s.name, s.level, s.time,
 		&button{rect: gfx.Rect{X: margin, Y: 636, W: 160, H: buttonHeight}, label: "Start game", kind: primary, action: start},
@@ -60,8 +60,8 @@ func newLevelChoice(y float64, chosen int) *choice {
 }
 
 // newSoloMatch starts a match between the named player and the computer.
-func newSoloMatch(name string, level int) *match.Solo {
-	return match.NewSolo([2]string{name, "Computer"}, func(b game.Board, me game.Player) game.Pos {
+func newSoloMatch(name string, level, turnTime int) *match.Solo {
+	return match.NewSolo([2]string{name, "Computer"}, turnTime, func(b game.Board, me game.Player) game.Pos {
 		return ai.Choose(b, me, ai.Level(level), rand.Uint64())
 	})
 }
@@ -80,5 +80,5 @@ func (s *soloScreen) draw(c *gfx.Canvas) {
 	heading(c, "Play against the computer", "You are orange and open the first round. Openings then alternate.")
 	s.form.draw(c)
 	c.Text(levels[s.level.chosen].about, theme.Body, sizeBody, margin, 468, gfx.Left, theme.Muted)
-	timeNote(c, 724, s.time)
+	timeNote(c, margin, 724, s.time)
 }

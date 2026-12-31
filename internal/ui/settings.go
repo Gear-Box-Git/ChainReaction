@@ -17,7 +17,7 @@ type settings struct {
 	Address string    `json:"address"` // last host joined
 	Level   *int      `json:"level"`   // the computer's, or nil before the first game against it
 	Muted   bool      `json:"muted"`
-	// TurnTime is the seconds for each turn on this computer, or 0 for no limit.
+	// TurnTime is the seconds for each turn in the last game set up here, or 0 for no limit.
 	TurnTime int `json:"turnTime"`
 
 	path string

@@ -24,6 +24,7 @@ var quick = timing{
 	beat: 50 * time.Millisecond, silence: 5 * time.Second,
 	linger: 500 * time.Millisecond, grace: 10 * time.Second,
 	retryMin: 5 * time.Millisecond, retryMax: 50 * time.Millisecond,
+	slack: 5 * time.Second,
 }
 
 func eventually(t *testing.T, what string, ok func() bool) {
@@ -75,7 +76,7 @@ func expect[E match.Event](p *player) E {
 
 func startHost(t *testing.T, tm timing) (*HostMatch, *player) {
 	t.Helper()
-	h, err := host("Ann", 0, tm)
+	h, err := host("Ann", 0, 0, tm)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +221,7 @@ func (r *raw) expectClosed() {
 }
 
 func hello(token string) message {
-	return message{Type: msgHello, Game: magic, Version: ProtocolVersion, Name: "Bo", Token: token}
+	return message{Type: msgHello, Game: magic, Version: ProtocolVersion, Name: "Bo", Token: token, Timer: true}
 }
 
 // joinRaw takes the opponent's seat by hand.
