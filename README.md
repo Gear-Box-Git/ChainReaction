@@ -39,11 +39,12 @@ several turns ahead. It runs inside the game and needs no internet connection.
 
 ## Turn timer
 
-Both games on one device, against the computer and with two players, have a
-**Seconds per turn** setting: off, or 5 to 60 seconds. When time runs out, the
-game places your orb in a random cell you could have chosen. The clock waits for
-animations and for open questions such as "Restart this round?", but not while
-you look back through the history. The computer isn't timed.
+Every kind of game has a **Seconds per turn** setting: off, or 5 to 60 seconds.
+Over a LAN or the internet, whoever hosts or invites chooses it for both players.
+When time runs out, the game places the player's orb in a random cell they could
+have chosen. The clock waits for animations, but not while you look back through
+the history. On one device it also waits for open questions such as "Restart this
+round?". The computer isn't timed.
 
 ## Play over the internet
 
@@ -104,7 +105,7 @@ tap a turn to see it.
 | `internal/game` | The rules: pure, deterministic, no dependencies |
 | `internal/match` | What the interface needs from a match, the one-computer match, and the match against the computer |
 | `internal/ai` | The computer opponent: an alpha-beta search with a fixed budget of positions, so a seed always gives the same move |
-| `internal/netplay` | The match between two machines, over TCP or a connection from `p2p`. The host validates every move; the client plays only what the host accepted and compares a position hash each time |
+| `internal/netplay` | The match between two machines, over TCP or a connection from `p2p`. The host validates every move and makes the one for a player whose time ran out; the client plays only what the host accepted and compares a position hash each time |
 | `internal/p2p` | Direct internet connections: invite and reply codes, STUN, UPnP and UDP hole punching, with QUIC on top |
 | `internal/boardview` | The animated board |
 | `internal/ui` | Screens, turn history and dialogs |

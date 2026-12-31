@@ -134,6 +134,19 @@ func (c *ClientMatch) Submit(at game.Pos) {
 	c.sendAtPosition(message{Type: msgMove, Cell: &at})
 }
 
+// TimeUp implements match.Match.
+func (c *ClientMatch) TimeUp() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case c.over:
+	case c.link == nil:
+		c.queue.Push(match.MoveRejected{Reason: reasonNoOpponent})
+	default:
+		c.sendAtPosition(message{Type: msgTimeUp})
+	}
+}
+
 // RequestNewRound implements match.Match. It does nothing while the host is
 // disconnected.
 func (c *ClientMatch) RequestNewRound() {
@@ -214,7 +227,7 @@ func (c *ClientMatch) connect(ctx context.Context) (*link, message, error) {
 	}
 	l := newLink(conn, c.timing, &c.work)
 	l.send(message{
-		Type: msgHello, Game: magic, Version: ProtocolVersion, Name: c.name, Token: c.token,
+		Type: msgHello, Game: magic, Version: ProtocolVersion, Name: c.name, Token: c.token, Timer: true,
 	})
 	// The host may have seated us by the time we give up, so it has to be told.
 	stop := context.AfterFunc(ctx, func() { l.finish(message{Type: msgBye, Reason: codeLeft}) })
@@ -367,7 +380,7 @@ func (c *ClientMatch) apply(m message) error {
 	if m.Epoch == c.epoch && m.Count == c.state.MoveCount()+1 {
 		if _, err := c.state.Play(move); err == nil && hashOf(c.state) == m.Hash {
 			c.resyncs = 0
-			c.queue.Push(match.MovePlayed{Move: move, Wins: m.Wins})
+			c.queue.Push(match.MovePlayed{Move: move, Wins: m.Wins, TimedOut: m.Late})
 			return nil
 		}
 	}

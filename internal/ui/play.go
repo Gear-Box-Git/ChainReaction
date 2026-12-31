@@ -320,7 +320,7 @@ func (p *playScreen) animate(a *App, dt float64) {
 	}
 
 	if n := p.s.secondsLeft(); n != p.second {
-		if n < p.second && n > 0 && n <= hurry {
+		if n < p.second && n > 0 && n <= hurry && p.s.m.Controls(p.s.state.Turn()) {
 			a.sound.Tick()
 		}
 		p.second = n

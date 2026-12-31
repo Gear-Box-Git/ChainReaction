@@ -10,7 +10,7 @@ import (
 
 func TestSoloReplies(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := NewSolo([2]string{"Ann", "Computer"}, func(b game.Board, me game.Player) game.Pos {
+		s := NewSolo([2]string{"Ann", "Computer"}, 0, func(b game.Board, me game.Player) game.Pos {
 			if me != game.P2 || b.Orbs(game.P1) != 1 {
 				t.Errorf("asked to move for %v on %v", me, b)
 			}
@@ -39,7 +39,7 @@ func TestSoloReplies(t *testing.T) {
 
 func TestSoloForgetsAMoveForAnOldRound(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := NewSolo([2]string{}, func(game.Board, game.Player) game.Pos { return game.Pos{Row: 7} })
+		s := NewSolo([2]string{}, 0, func(game.Board, game.Player) game.Pos { return game.Pos{Row: 7} })
 		s.Submit(game.Pos{})
 		s.Proceed()
 		s.RequestNewRound()

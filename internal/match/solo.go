@@ -35,9 +35,10 @@ type Solo struct {
 }
 
 // NewSolo starts a match against a computer that chooses its moves with think,
-// which is called on a goroutine of its own and may take its time.
-func NewSolo(names [2]string, think func(b game.Board, me game.Player) game.Pos) *Solo {
-	s := &Solo{think: think, pause: thinkTime, series: NewSeries(names)}
+// which is called on a goroutine of its own and may take its time. The player has
+// turnTime seconds for each turn, or no limit if it is 0.
+func NewSolo(names [2]string, turnTime int, think func(b game.Board, me game.Player) game.Pos) *Solo {
+	s := &Solo{think: think, pause: thinkTime, series: NewSeries(names, turnTime)}
 	s.queue.Push(s.series.Snapshot())
 	return s
 }
@@ -48,6 +49,17 @@ func (s *Solo) Submit(at game.Pos) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.play(game.Move{Player: game.P1, Pos: at})
+}
+
+func (s *Solo) TimeUp() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.series.State.Turn() != game.P1 {
+		return
+	}
+	if played, err := s.series.PlayRandom(); err == nil {
+		s.queue.Push(played)
+	}
 }
 
 func (s *Solo) play(m game.Move) {

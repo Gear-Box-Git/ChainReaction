@@ -65,7 +65,7 @@ func spot(row, col int) [2]float64 {
 
 func TestPlayingByTouch(t *testing.T) {
 	a, _ := newTabletApp(t)
-	a.play(match.NewLocal([2]string{"Ada", "Ben"}), nil)
+	a.play(match.NewLocal([2]string{"Ada", "Ben"}, 0), nil)
 	p := a.screen.(*playScreen)
 
 	a.touch(spot(2, 2), spot(2, 3)) // corrected before lifting
@@ -97,7 +97,7 @@ func TestPlayingByTouch(t *testing.T) {
 
 func TestHistoryByTouch(t *testing.T) {
 	a, _ := newTabletApp(t)
-	a.play(match.NewLocal([2]string{"Ada", "Ben"}), nil)
+	a.play(match.NewLocal([2]string{"Ada", "Ben"}, 0), nil)
 	p := a.screen.(*playScreen)
 	for i := range 32 { // spread out, so that nothing explodes
 		row := i / 8

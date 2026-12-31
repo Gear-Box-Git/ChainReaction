@@ -31,6 +31,9 @@ const (
 	ProtocolVersion = 1
 )
 
+// maxTurnTime is the longest time limit for a turn that makes sense, in seconds.
+const maxTurnTime = 3600
+
 const (
 	// maxMessage bounds one message. The longest is a snapshot: the board holds
 	// at most 160 orbs without exploding for ever, so no round lasts much more
@@ -43,7 +46,7 @@ const (
 
 // Message types. Position means the message carries Epoch and Count.
 const (
-	msgHello   = "hello"   // client: Game, Version, Name, and Token to reclaim a seat
+	msgHello   = "hello"   // client: Game, Version, Name, Timer, and Token to reclaim a seat
 	msgWelcome = "welcome" // host: Game, Version, Token, Snapshot
 	msgRefuse  = "refuse"  // host: Game, Version, Reason (a code)
 
@@ -51,7 +54,8 @@ const (
 	msgBye  = "bye"  // both: Reason (a code); the sender has left for good
 
 	msgMove     = "move"     // client: position, Cell
-	msgPlayed   = "played"   // host: position after the move, Cell, Player, Hash, Wins
+	msgTimeUp   = "timeup"   // client: position; pick a cell for me
+	msgPlayed   = "played"   // host: position after the move, Cell, Player, Hash, Wins, Late
 	msgRejected = "rejected" // host: Reason (text)
 
 	msgAsk      = "ask"      // both: the sender wants a new round; position from the client
@@ -79,6 +83,7 @@ type message struct {
 	Reason  string `json:"reason,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Token   string `json:"token,omitempty"`
+	Timer   bool   `json:"timer,omitempty"` // the client can time turns; version 1 did not always
 
 	// Epoch and Count pin a message to a position. Epoch counts every fresh
 	// board; the round number would not do, as restarting a round keeps it.
@@ -89,6 +94,7 @@ type message struct {
 	Cell     *game.Pos   `json:"at,omitempty"`
 	Player   game.Player `json:"p,omitempty"`
 	Accept   bool        `json:"yes,omitempty"`
+	Late     bool        `json:"late,omitempty"` // time ran out, so the host picked the cell
 	Hash     string      `json:"hash,omitempty"`
 	Wins     [2]int      `json:"wins,omitzero"`
 	Snapshot *snapshot   `json:"round,omitempty"`
@@ -103,11 +109,13 @@ type snapshot struct {
 	Wins    [2]int      `json:"wins"`
 	Names   [2]string   `json:"names"`
 	Hash    string      `json:"hash"`
+
+	TurnTime int `json:"turn,omitempty"` // seconds, or 0 for no limit
 }
 
 // restore rebuilds the game a snapshot describes, trusting none of it.
 func (s *snapshot) restore() (*game.State, match.RoundStarted, error) {
-	if s == nil || s.Round < 1 || !s.Starter.Valid() {
+	if s == nil || s.Round < 1 || !s.Starter.Valid() || s.TurnTime < 0 || s.TurnTime > maxTurnTime {
 		return nil, match.RoundStarted{}, protocolError("incomplete snapshot")
 	}
 	state, _, err := game.Replay(s.Starter, s.Moves)
@@ -119,7 +127,8 @@ func (s *snapshot) restore() (*game.State, match.RoundStarted, error) {
 	}
 	return state, match.RoundStarted{
 		Round: s.Round, Starter: s.Starter, Moves: s.Moves, Wins: s.Wins,
-		Names: [2]string{cleanName(s.Names[0], game.P1), cleanName(s.Names[1], game.P2)},
+		Names:    [2]string{cleanName(s.Names[0], game.P1), cleanName(s.Names[1], game.P2)},
+		TurnTime: s.TurnTime,
 	}, nil
 }
 
@@ -186,6 +195,7 @@ type timing struct {
 	grace     time.Duration // to come back after losing the connection
 	retryMin  time.Duration // before the second attempt to reconnect, then doubling
 	retryMax  time.Duration
+	slack     time.Duration // for a move to arrive after its player's time ran out
 }
 
 var defaultTiming = timing{
@@ -197,4 +207,5 @@ var defaultTiming = timing{
 	grace:     60 * time.Second,
 	retryMin:  250 * time.Millisecond,
 	retryMax:  4 * time.Second,
+	slack:     5 * time.Second,
 }

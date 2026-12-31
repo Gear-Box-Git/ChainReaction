@@ -39,7 +39,7 @@ func (a *App) run(in *input) {
 
 func TestPlayingByKeyboard(t *testing.T) {
 	a := newTestApp()
-	a.play(match.NewLocal([2]string{"Ada", "Ben"}), nil)
+	a.play(match.NewLocal([2]string{"Ada", "Ben"}, 0), nil)
 	p := a.screen.(*playScreen)
 	for _, k := range []ebiten.Key{
 		ebiten.KeyArrowDown, ebiten.KeyEnter, // the first arrow only shows the cursor
@@ -90,7 +90,7 @@ func TestPlayingByKeyboard(t *testing.T) {
 func TestRestartDuringWinningChain(t *testing.T) {
 	for _, lookBack := range []bool{false, true} {
 		a := newTestApp()
-		m := match.NewLocal([2]string{"Ada", "Ben"})
+		m := match.NewLocal([2]string{"Ada", "Ben"}, 0)
 		a.play(m, nil)
 		p := a.screen.(*playScreen)
 		for _, at := range []game.Pos{{}, {Col: 1}} {
@@ -116,7 +116,7 @@ func TestRestartDuringWinningChain(t *testing.T) {
 
 func TestToastGivesWayToTheNextTurn(t *testing.T) {
 	a := newTestApp()
-	m := match.NewLocal([2]string{"Ada", "Ben"})
+	m := match.NewLocal([2]string{"Ada", "Ben"}, 0)
 	a.play(m, nil)
 	p := a.screen.(*playScreen)
 	m.Submit(game.Pos{})
@@ -211,7 +211,7 @@ func TestSoloRoundAndRematch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := newTestApp()
 		easy := func(b game.Board, me game.Player) game.Pos { return ai.Choose(b, me, ai.Easy, 1) }
-		a.play(match.NewSolo([2]string{"Ada", "Computer"}, easy), nil)
+		a.play(match.NewSolo([2]string{"Ada", "Computer"}, 0, easy), nil)
 		p := a.screen.(*playScreen)
 		until := func(what string, done func() bool) {
 			for range 100_000 {

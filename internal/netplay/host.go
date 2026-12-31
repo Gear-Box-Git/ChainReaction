@@ -43,17 +43,21 @@ type HostMatch struct {
 	expiry  *time.Timer        // ends the match if the opponent stays away
 	request game.Player        // who is waiting for an answer about a new round
 	over    bool
+
+	deadline *time.Timer // moves for a player whose time ran out long ago
+	settled  time.Time   // when someone who skips no animation has seen every move
 }
 
 var _ match.Match = (*HostMatch)(nil)
 
 // Host starts listening on all interfaces and returns at once. The match begins
 // with a RoundStarted event when an opponent joins. Port 0 picks a free port.
-func Host(name string, port int) (*HostMatch, error) {
-	return host(name, port, defaultTiming)
+// Both players have turnTime seconds for each turn, or no limit if it is 0.
+func Host(name string, port, turnTime int) (*HostMatch, error) {
+	return host(name, port, turnTime, defaultTiming)
 }
 
-func host(name string, port int, t timing) (*HostMatch, error) {
+func host(name string, port, turnTime int, t timing) (*HostMatch, error) {
 	listener, err := net.Listen("tcp", ":"+strconv.Itoa(port))
 	if isErrno(err, syscall.EADDRINUSE, wsaAddrInUse) {
 		return nil, fmt.Errorf("Port %d is already in use on this device, perhaps by another match", port)
@@ -61,7 +65,7 @@ func host(name string, port int, t timing) (*HostMatch, error) {
 	if err != nil {
 		return nil, fmt.Errorf("Could not host on port %d: %w", port, err)
 	}
-	return hostOn(name, listener, func() {}, t), nil
+	return hostOn(name, turnTime, listener, func() {}, t), nil
 }
 
 // Listener is a way for the opponent to reach the host other than a TCP port.
@@ -72,17 +76,17 @@ type Listener interface {
 }
 
 // HostOn is Host for opponents who arrive through l, which the match takes over.
-func HostOn(name string, l Listener) *HostMatch {
-	return hostOn(name, l, l.Release, defaultTiming)
+func HostOn(name string, turnTime int, l Listener) *HostMatch {
+	return hostOn(name, turnTime, l, l.Release, defaultTiming)
 }
 
-func hostOn(name string, listener net.Listener, release func(), t timing) *HostMatch {
+func hostOn(name string, turnTime int, listener net.Listener, release func(), t timing) *HostMatch {
 	h := &HostMatch{
 		listener: listener,
 		release:  release,
 		timing:   t,
 		done:     make(chan struct{}),
-		series:   match.NewSeries([2]string{cleanName(name, game.P1), ""}),
+		series:   match.NewSeries([2]string{cleanName(name, game.P1), ""}, turnTime),
 		epoch:    1,
 		links:    make(map[*link]struct{}),
 	}
@@ -124,6 +128,19 @@ func (h *HostMatch) Submit(at game.Pos) {
 	}
 }
 
+// TimeUp implements match.Match.
+func (h *HostMatch) TimeUp() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch {
+	case h.over:
+	case h.peer == nil:
+		h.queue.Push(match.MoveRejected{Reason: reasonNoOpponent})
+	case h.series.State.Turn() == game.P1:
+		h.playRandom()
+	}
+}
+
 // RequestNewRound implements match.Match. It does nothing while the opponent is
 // disconnected.
 func (h *HostMatch) RequestNewRound() {
@@ -159,13 +176,65 @@ func (h *HostMatch) play(m game.Move) error {
 	if err != nil {
 		return err
 	}
+	h.announce(played)
+	return nil
+}
+
+// playRandom moves for the player to move, who ran out of time.
+func (h *HostMatch) playRandom() {
+	if played, err := h.series.PlayRandom(); err == nil {
+		h.announce(played)
+	}
+}
+
+func (h *HostMatch) announce(played match.MovePlayed) {
 	h.request = game.None
 	h.queue.Push(played)
 	h.peer.send(message{
 		Type: msgPlayed, Epoch: h.epoch, Count: h.series.State.MoveCount(),
-		Player: m.Player, Cell: &m.Pos, Hash: hashOf(h.series.State), Wins: played.Wins,
+		Player: played.Move.Player, Cell: &played.Move.Pos, Hash: hashOf(h.series.State),
+		Wins: played.Wins, Late: played.TimedOut,
 	})
-	return nil
+	if now := time.Now(); h.settled.Before(now) {
+		h.settled = now
+	}
+	h.settled = h.settled.Add(animation(h.series.Waves))
+	h.setDeadline()
+}
+
+// animation is the longest the interface takes to show a move that set off a
+// number of waves.
+func animation(waves int) time.Duration {
+	// The first waves are slow and the later ones ever quicker.
+	return 200*time.Millisecond + time.Duration(min(waves, 11))*360*time.Millisecond + time.Duration(waves)*100*time.Millisecond
+}
+
+// setDeadline gives the player to move their time. Each side runs its own clock,
+// which starts once the player has seen the last move, and reports when it ends.
+// The deadline is for a side that does not, such as a tablet showing another app.
+func (h *HostMatch) setDeadline() {
+	h.stopDeadline()
+	if h.series.TurnTime == 0 || h.peer == nil || h.series.State.Turn() == game.None {
+		return
+	}
+	wait := time.Until(h.settled) + time.Duration(h.series.TurnTime)*time.Second + h.timing.slack
+	var deadline *time.Timer
+	deadline = time.AfterFunc(wait, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		// A stopped timer may already have fired and be waiting for the lock.
+		if h.deadline == deadline {
+			h.playRandom()
+		}
+	})
+	h.deadline = deadline
+}
+
+func (h *HostMatch) stopDeadline() {
+	if h.deadline != nil {
+		h.deadline.Stop()
+		h.deadline = nil
+	}
 }
 
 // ask records that a side wants a new round. If the other side already asked
@@ -205,13 +274,15 @@ func (h *HostMatch) newRound() {
 	h.epoch++
 	h.queue.Push(h.series.NextRound())
 	h.peer.send(message{Type: msgRound, Snapshot: h.snapshot()})
+	h.settled = time.Now()
+	h.setDeadline()
 }
 
 func (h *HostMatch) snapshot() *snapshot {
 	s := h.series.Snapshot()
 	return &snapshot{
 		Epoch: h.epoch, Round: s.Round, Starter: s.Starter, Moves: s.Moves,
-		Wins: s.Wins, Names: s.Names, Hash: hashOf(h.series.State),
+		Wins: s.Wins, Names: s.Names, Hash: hashOf(h.series.State), TurnTime: s.TurnTime,
 	}
 }
 
@@ -233,6 +304,7 @@ func (h *HostMatch) shut(code string) {
 	h.peer = nil
 	h.request = game.None
 	h.stopExpiry()
+	h.stopDeadline()
 	h.listener.Close()
 	for l := range h.links {
 		l.finish(message{Type: msgBye, Reason: code})
@@ -297,7 +369,11 @@ func (h *HostMatch) serve(l *link) {
 		return
 	}
 	if code := h.seat(l, hello); code != "" {
-		l.finish(refusal(code))
+		m := refusal(code)
+		if code == codeVersion && hello.Version == ProtocolVersion {
+			m.Version++ // the client is from before the timer, and only this tells it so
+		}
+		l.finish(m)
 		return
 	}
 	for {
@@ -322,7 +398,7 @@ func (h *HostMatch) seat(l *link, hello message) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	switch {
-	case hello.Version != ProtocolVersion:
+	case hello.Version != ProtocolVersion, h.series.TurnTime > 0 && !hello.Timer:
 		return codeVersion
 	case h.over:
 		return codeUnknown
@@ -348,6 +424,8 @@ func (h *HostMatch) seat(l *link, hello message) string {
 		Type: msgWelcome, Game: magic, Version: ProtocolVersion,
 		Token: h.token, Snapshot: h.snapshot(),
 	})
+	h.settled = time.Now()
+	h.setDeadline()
 	return ""
 }
 
@@ -370,6 +448,11 @@ func (h *HostMatch) handle(l *link, m message) error {
 			l.send(message{Type: msgRejected, Reason: reasonStale})
 		} else if err := h.play(game.Move{Player: game.P2, Pos: *m.Cell}); err != nil {
 			l.send(message{Type: msgRejected, Reason: err.Error()})
+		}
+	case msgTimeUp:
+		// If the position is an old one, the move that replaced it is on its way.
+		if current && h.series.TurnTime > 0 && h.series.State.Turn() == game.P2 {
+			h.playRandom()
 		}
 	case msgAsk:
 		if current {
@@ -408,6 +491,7 @@ func (h *HostMatch) lose(l *link, err error) {
 	l.drop()
 	h.peer = nil
 	h.request = game.None
+	h.stopDeadline()
 	h.queue.Push(match.ConnectionLost{Reason: "Lost the connection to " + name})
 
 	var expiry *time.Timer
